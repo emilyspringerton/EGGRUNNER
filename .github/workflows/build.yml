@@ -15,7 +15,8 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
-        with: { path: EGGRUNNER }
+        # by name: this repo's commit ids are SHA-256, 64 letters long, and checkout takes one for a branch
+        with: { path: EGGRUNNER, ref: '${{ github.ref }}' }
       - uses: actions/checkout@v4
         with: { repository: emilyspringerton/PARENA, ref: '${{ env.PARENA_REF }}', path: PARENA }
       - uses: actions/setup-node@v4
