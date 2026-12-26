@@ -4,7 +4,6 @@ name: Build
 # download it and upload it to itch.io as it is (itch/PAGE.md).
 on:
   push: { branches: [ "main" ] }
-  pull_request: {}
   workflow_dispatch: {}
 permissions: { contents: read }
 env:
@@ -14,9 +13,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
-        # by name: this repo's commit ids are SHA-256, 64 letters long, and checkout takes one for a branch
-        with: { path: EGGRUNNER, ref: '${{ github.ref }}' }
+      # this repo keeps SHA-256 commit ids, and actions/checkout can only make a SHA-1 clone
+      - name: Check out EGGRUNNER
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: gh repo clone "$GITHUB_REPOSITORY" EGGRUNNER -- --depth 1 --branch "$GITHUB_REF_NAME"
       - uses: actions/checkout@v4
         with: { repository: emilyspringerton/PARENA, ref: '${{ env.PARENA_REF }}', path: PARENA }
       - uses: actions/setup-node@v4
