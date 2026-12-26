@@ -1,0 +1,3 @@
+;; WRITTEN BY tools/drive.mjs -- do not edit. A run of Practice Square, for the title screen.
+(defn demo-length [] : I32 110)
+(defn demo-run [] : String "AAAAAAAAAACCCACCACGAAAAEAAABAAEAAAAEAABEFBBBBBBBAEFFACCCAFEGCBBBAAIEAAAEAAAAAAAEBBACCCEAAAAAEBBBBBBBCCCGAAAAAA")

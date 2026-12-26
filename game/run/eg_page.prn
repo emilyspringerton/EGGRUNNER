@@ -1,0 +1,40 @@
+;; game/run/eg_page.prn -- what the page may ask for. Exported by name (a dash is an underscore there).
+(defn eg-num [(k : I32) (v : I32)] : Unit (store32! (+ 3538944 (shl k 2)) v))
+(defn g-acc [] : I32 900) (defn g-last [] : I32 901)
+(defn eg-init [] : Unit (do (sp-seed! 7) (gi! (g-rng2) 99) (md-load!) (begin! (demo-track) 1 0)))
+(defn eg-start [(track : I32) (best : I32)] : Unit (do (begin! (clamp-i track 0 (- (tracks) 1)) 0 best) (gf! (g-acc) 0.0)))
+(defn eg-demo [] : Unit (begin! (demo-track) 1 0))
+(defn eg-keys [(bits : I32)] : Unit (si! (m-keys) bits))
+(defn eg-pause [(on : I32)] : Unit (si! (m-pause) on))
+(defn eg-tick [(n : I32)] : Unit (dotimes [i n] (tick!)))
+(defn eg-fb [] : I32 (fb-base))
+(defn eg-sounds [] : I32 (snd-at))
+(defn eg-tracks [] : I32 (tracks))
+(defn eg-name [(k : I32)] : I32 (str-addr (track-name k)))
+(defn eg-par [(k : I32)] : I32 (track-par k))
+(defn eg-state [] : I32 (sta 0))
+;; the best run, to keep and to give back: its rows, how many, 12 bytes each
+(defn eg-ghost [] : I32 (rec-a 1 0))
+(defn eg-ghost-n [] : I32 (best-recs))
+(defn eg-ghost-set [(n : I32)] : Unit (store32! (- (rec-a 1 0) 4) (clamp-i n 0 (rec-max))))
+;; a star for coming home, one for the time, one for every coin
+(defn stars [] : I32 (+ 1 (+ (b2i (<= (run-time) (track-par (si (m-track))))) (b2i (= (si (m-coins)) (si (m-coin-total)))))))
+(defn eg-frame [(ms : F32)] : Unit
+  (let [(d : F32) (clamp-f (- ms (gf (g-last))) 0.0 100.0) (step : F32) 16.666667 still (!= (si (m-pause)) 0)]
+    (gf! (g-last) ms)
+    (when (not still)
+      (gf! (g-acc) (+ (gf (g-acc)) d))
+      (loop [n 0] (when (and (>= (gf (g-acc)) step) (< n 7)) (gf! (g-acc) (- (gf (g-acc)) step)) (when (!= (si (m-demo)) 0) (demo-keys!)) (tick!) (recur (+ n 1)))))
+    (draw! (clamp-f (/ (gf (g-acc)) step) 0.0 1.0) (if still 0.0 d))))
+(defn eg-hud [] : I32
+  (do
+    (eg-num 0 (si (m-mode))) (eg-num 1 (si (m-clock))) (eg-num 2 (si (m-eggs))) (eg-num 3 (si (m-total))) (eg-num 4 (si (m-flips))) (eg-num 5 (i32 (sf (s-breath)))) (eg-num 6 (si (m-winded)))
+    (eg-num 7 (i32 (clamp-f (/ (* 1000.0 (sf (s-x))) (fmax2 1.0 (sf (s-end)))) 0.0 1000.0))) (eg-num 8 (si (m-msg))) (eg-num 9 (si (m-msg-n))) (eg-num 10 (si (m-msg-t))) (eg-num 11 (run-time)) (eg-num 12 (si (m-best))) (eg-num 13 (si (m-new-best)))
+    (eg-num 14 (stars)) (eg-num 21 (si (m-coins))) (eg-num 22 (si (m-coin-total))) (eg-num 23 (track-par (si (m-track)))) (eg-num 15 (si (m-lost))) (eg-num 16 (si (m-t))) (eg-num 17 (si (m-cleans))) (eg-num 18 (si (m-track))) (eg-num 19 (si (m-off)))
+    (let [i (/ (si (m-clock)) 3) g (if (and (> (si (m-best)) 0) (< i (best-recs))) (i32 (/ (* 1000.0 (loadf32 (rec-a 1 i))) (fmax2 1.0 (sf (s-end))))) -1)] (eg-num 20 g))
+    3538944))
+;; the title plays a run that was found by tools/drive.mjs: four keys, a letter for every six ticks
+(defn demo-keys! [] : Unit
+  (let [s (str-addr (demo-run)) i (- (/ (si (m-clock)) 6) 0) n (demo-length)]
+    (si! (m-keys) (if (and (< i n) (!= (si (m-mode)) (md-ready))) (- (load8 (+ s i)) 65) 0))
+    (when (or (> (si (m-clock)) 7000) (and (= (si (m-mode)) (md-home)) (> (si (m-t)) 420))) (begin! (si (m-track)) 1 0))))

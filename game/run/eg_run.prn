@@ -1,0 +1,216 @@
+;; game/run/eg_run.prn -- the raptor on the course. He runs by himself; you have four keys.
+;;
+;;   on (2)     sprints while there is breath for it; in the air, leans him forward
+;;   back (1)   slows him; in the air, leans him back
+;;   jump (4)   held longer, higher            duck (8)   under a bar
+;;
+;; What a trial bike does, he does: he leaves a ramp the way it points, he comes down the way you have tipped him, and he had better match the ground.
+;; Close to it is a clean landing and pays; far off it is a fall and costs an egg. All the way round is a flip, and takes half a second off.
+
+(defn k-run [] : F32 0.86) (defn k-sprint [] : F32 1.18) (defn k-top [] : F32 1.42) (defn k-winded [] : F32 0.52) (defn k-mud [] : F32 0.46)
+(defn k-grav [] : F32 0.040) (defn k-jump [] : F32 0.80) (defn k-reach [] : F32 1.5) (defn k-climb [] : F32 9.0)
+(defn key? [(k : I32)] : Bool (!= (bit-and (si (m-keys)) k) 0))
+(defn key-now? [(k : I32)] : Bool (and (key? k) (= (bit-and (si (m-was)) k) 0)))
+(defn mode! [(m : I32)] : Unit (do (si! (m-mode) m) (si! (m-t) 0)))
+(defn wrap-pi [(a : F32)] : F32 (- a (* 6.2831853 (floor (+ (/ a 6.2831853) 0.5)))))
+(defn flip-ticks [] : I32 30) (defn egg-ticks [] : I32 12)      ; what a flip and an egg take off your time
+
+(defn fall! [(pit : I32) (why : I32)] : Unit
+  (when (!= (si (m-mode)) (md-down))
+    (mode! (md-down)) (si! (m-pit) pit) (say! why 0) (snd! 3 1.0 1.0) (si! (m-winded) 0)
+    (bits! 10 (sf (s-x)) (+ (sf (s-y)) 2.0) 0.30 (rgb 214 206 190))
+    (when (> (si (m-eggs)) 0) (si+! (m-eggs) -1) (si+! (m-lost) 1) (snd! 4 1.0 1.0) (bits! 12 (sf (s-x)) (+ (sf (s-y)) 3.0) 0.34 (rgb 250 244 226)) (bits! 6 (sf (s-x)) (+ (sf (s-y)) 3.0) 0.24 (rgb 246 190 60)))))
+(defn leave! [(vx : F32) (vy : F32)] : Unit
+  (do (sf! (s-vx) vx) (sf! (s-vy) vy) (sf! (s-w) 0.0) (sf! (s-rot) 0.0) (si! (m-lean) 0) (mode! (md-air))))
+(defn jump! [] : Unit
+  (let [(a : F32) (atan2f (ground-slope (sf (s-x))) 1.0) on (= (si (m-mode)) (md-run)) (v : F32) (sf (s-v))]
+    (leave! (if on (* v (cosf a)) (sf (s-vx))) (+ (k-jump) (if on (fmax2 0.0 (* v (sinf a))) 0.0)))
+    (si! (m-held) 1) (si! (m-coyote) 0) (si! (m-buffer) 0) (snd! 1 0.8 1.0) (bits! 3 (sf (s-x)) (sf (s-y)) 0.12 (rgb 226 218 202))))
+
+;; ---- walls: a step up between here and there ----------------------------------------------------------------------------------------------------
+(defn step-between [(x0 : F32) (x1 : F32)] : I32
+  (let [i (pt-at x0) j (pt-at x1) at -1]
+    (loop [k i] (when (and (< k j) (< at 0)) (when (and (< (- (pt-x (+ k 1)) (pt-x k)) 0.001) (> (pt-h (+ k 1)) (+ (pt-h k) 0.05))) (set! at (+ k 1))) (recur (+ k 1))))
+    at))
+(defn climb! [(i : I32)] : Unit
+  (do (sf! (s-wall) (pt-x i)) (sf! (s-from) (sf (s-y))) (sf! (s-to) (pt-h i)) (sf! (s-w) 0.0) (sf! (s-ang) (wrap-pi (sf (s-ang)))) (mode! (md-climb)) (snd! 5 0.7 1.0)))
+;; true: something was in the way and has been seen to
+(defn wall! [(nx : F32) (ny : F32)] : Bool
+  (let [i (step-between (+ (sf (s-x)) (k-reach)) (+ nx (k-reach)))]
+    (if (< i 0) false
+        (let [(up : F32) (- (pt-h i) ny)]
+          (cond (<= up 0.9) false
+                (and (<= up (k-climb)) (< (fabs (wrap-pi (sf (s-ang)))) 1.3)) (do (climb! i) true)
+                :else (do (sf! (s-vx) -0.10) (when (= (si (m-mode)) (md-run)) (sf! (s-v) 0.0)) (snd! 3 0.7 0.8) (when (> (sf (s-y)) 4.0) (say! 6 0)) true))))))
+
+;; ---- what stands on the course -----------------------------------------------------------------------------------------------------------------------
+(defn things-tick! [] : Unit
+  (let [(x : F32) (sf (s-x)) (y : F32) (sf (s-y)) up (or (= (si (m-mode)) (md-run)) (or (= (si (m-mode)) (md-air)) (= (si (m-mode)) (md-climb)))) (tall : F32) (- 4.9 (* 2.0 (sf (s-duck))))]
+    (when up
+      (dotimes [i (si (m-things))]
+        (when (= (th-gone i) 0)
+          (let [(dx : F32) (- (th-x i) x) (ty : F32) (th-y i)]
+            (when (< (fabs dx) 6.0)
+              (case (th-kind i)
+                1 (when (and (< (fabs dx) 2.9) (< (fabs (- ty (+ y 2.6))) 4.0))
+                    (store32! (tha i 5) (max-i 1 (si (m-tick)))) (si+! (m-eggs) 1) (snd! 6 0.8 (+ 1.0 (* 0.06 (f32 (min-i 12 (si (m-eggs))))))) (bits! 4 (th-x i) ty 0.14 (rgb 255 244 206)))
+                ;; a coin is smaller than an egg is, and yours once you have it
+                5 (when (and (< (fabs dx) 2.6) (< (fabs (- ty (+ y 2.6))) 3.3))
+                    (store32! (tha i 5) (max-i 1 (si (m-tick)))) (si+! (m-coins) 1) (snd! (if (= (si (m-coins)) (si (m-coin-total))) 13 12) 0.8 1.0) (bits! 5 (th-x i) ty 0.16 (rgb 255 206 64)))
+                2 (when (and (< (fabs dx) 1.1) (< y (+ ty (- (hurdle-high) 0.25))))
+                    (store32! (tha i 5) (max-i 1 (si (m-tick)))) (snd! 7 1.0 1.0) (say! 1 0) (bits! 6 (th-x i) (+ ty 1.0) 0.2 (rgb 196 132 70))
+                    (sf! (s-v) (* 0.34 (sf (s-v)))) (sf! (s-vx) (* 0.34 (sf (s-vx)))))
+                3 (when (and (< (fabs dx) 1.5) (and (< y (+ ty (- (bar-over) 0.3))) (> (+ y tall) (+ ty (bar-under))))) (sf! (s-x) (- (th-x i) 1.8)) (store32! (tha i 5) (max-i 1 (si (m-tick)))) (fall! 0 2))
+                unit))))))))
+(defn in-mud? [(x : F32)] : Bool
+  (let [yes false] (dotimes [i (si (m-things))] (when (= (th-kind i) 4) (when (and (>= x (th-x i)) (<= x (+ (th-x i) (th-a i)))) (set! yes true)))) yes))
+
+;; ---- on the ground ----------------------------------------------------------------------------------------------------------------------------------------
+(defn run-tick! [] : Unit
+  (let [(x : F32) (sf (s-x)) (slope : F32) (ground-slope x) (a : F32) (atan2f slope 1.0) (v : F32) (sf (s-v)) mud (in-mud? x)
+        winded (> (si (m-winded)) 0) sprint (and (key? 2) (and (not winded) (> (sf (s-breath)) 0.0))) ducks (key? 8)
+        (want : F32) (cond mud (k-mud) winded (k-winded) (key? 1) 0.30 ducks (fmax2 0.62 (* 0.996 v)) sprint (k-sprint) :else (k-run))]
+    ;; faster than he runs, he slows down gently: a good landing is worth keeping
+    (let [(up : F32) (if (< v want) 0.014 (cond mud -0.045 (key? 1) -0.022 :else -0.0042))
+          (nv : F32) (clamp-f (- (if (< v want) (fmin2 want (+ v up)) (fmax2 want (+ v up))) (* 0.015 (sinf a))) 0.0 (k-top))]
+      (sf! (s-v) nv)
+      (si! (m-sprint) (b2i sprint))
+      (if sprint
+          (do (sf! (s-breath) (- (sf (s-breath)) 7.0))
+              (when (<= (sf (s-breath)) 0.0) (sf! (s-breath) 0.0) (si! (m-winded) 80) (say! 3 0) (snd! 8 0.8 1.0)))
+          (sf! (s-breath) (fmin2 1000.0 (+ (sf (s-breath)) (if winded 4.0 3.4)))))
+      (when winded (si+! (m-winded) -1))
+      (when (and mud (= (mod (si (m-tick)) 7) 0)) (bits! 2 x (sf (s-y)) 0.12 (rgb 104 78 54)))
+      (when (and (> nv 1.0) (= (mod (si (m-tick)) 6) 0)) (bits! 1 (- x 2.0) (sf (s-y)) 0.08 (rgb 226 218 202)))
+      (let [(dx : F32) (* nv (cosf a)) (dy : F32) (* nv (sinf a)) (nx : F32) (+ x dx) (fly : F32) (- (+ (sf (s-y)) dy) (k-grav))]
+        (cond
+          (and (or (key-now? 4) (> (si (m-buffer)) 0)) (not ducks)) (jump!)
+          (wall! nx (sf (s-y))) unit
+          :else
+            (let [(gy : F32) (ground-y nx) (na : F32) (atan2f (ground-slope nx) 1.0)]
+              ;; the ground falls away faster than he does: he is off it. A small dip he just runs down
+              (if (and (< gy (- fly 0.02)) (or (> (- a na) (- 0.34 (* 0.16 nv))) (> (- fly gy) 0.8)))
+                  (do (sf! (s-x) nx) (sf! (s-y) fly) (si! (m-coyote) 7) (leave! dx (- dy (k-grav))))
+                  (do (sf! (s-x) nx) (sf! (s-y) gy)
+                      (sf! (s-ang) (+ (sf (s-ang)) (* 0.35 (- na (sf (s-ang))))))
+                      ;; running into the foot of a ramp costs a little
+                      (when (> (- na a) 0.3) (sf! (s-v) (* nv 0.97)))
+                      (when (and (> gy 3.0) (< (fabs na) 0.2)) (sf! (s-safe) nx))))))))))
+
+;; ---- off it -----------------------------------------------------------------------------------------------------------------------------------------------------
+(defn land! [(gy : F32) (slope : F32)] : Unit
+  (let [(na : F32) (atan2f slope 1.0) (off : F32) (wrap-pi (- (sf (s-ang)) na)) (o : F32) (fabs off) (vx : F32) (sf (s-vx)) (vy : F32) (sf (s-vy))
+        (along : F32) (+ (* vx (cosf na)) (* vy (sinf na))) turns (i32 (floor (+ (/ (fabs (sf (s-rot))) 6.2831853) 0.22)))]
+    (sf! (s-y) gy)
+    (cond
+      (< gy 3.0) (fall! 1 4)
+      (> o 0.98) (do (sf! (s-v) along) (fall! 0 5))
+      :else
+        (let [clean (and (< o 0.30) (> (si (m-t)) 22))]
+          (sf! (s-ang) (+ na off)) (mode! (md-run)) (si! (m-off) (i32 (* o 57.3)))
+          (sf! (s-v) (clamp-f (* along (cond clean 1.0 (< o 0.5) 0.92 :else 0.68)) 0.12 (k-top)))
+          (snd! 2 (clamp-f (* -0.8 vy) 0.15 1.0) 1.0) (bits! (if clean 7 4) (sf (s-x)) gy 0.16 (rgb 226 218 202))
+          (when clean
+            (si+! (m-cleans) 1) (sf! (s-v) (fmin2 (k-top) (+ (sf (s-v)) 0.10))) (sf! (s-breath) (fmin2 1000.0 (+ (sf (s-breath)) 220.0)))
+            (when (< turns 1) (say! 7 0)))
+          (when (> turns 0) (si+! (m-flips) turns) (sf! (s-v) (fmin2 (k-top) (+ (sf (s-v)) 0.08))) (say! (if (> (sf (s-rot)) 0.0) 8 9) turns) (snd! 9 0.9 1.0))))))
+(defn air-tick! [] : Unit
+  (let [fresh (bit-and (bit-xor (si (m-keys)) 3) 3)]
+    (si! (m-lean) (bit-or (si (m-lean)) fresh))                 ; a key that was already down when he took off does not lean him
+    (when (> (si (m-coyote)) 0) (si+! (m-coyote) -1))
+    (when (key-now? 4) (if (> (si (m-coyote)) 0) (jump!) (si! (m-buffer) 9)))
+    (when (not (key? 4)) (si! (m-held) 0))
+    (sf! (s-vy) (- (sf (s-vy)) (if (and (= (si (m-held)) 0) (and (> (sf (s-vy)) 0.0) (= (si (m-coyote)) 0))) (* 1.7 (k-grav)) (k-grav))))
+    (sf! (s-breath) (fmin2 1000.0 (+ (sf (s-breath)) 2.0)))
+    (when (> (si (m-winded)) 0) (si+! (m-winded) -1))
+    ;; leaning
+    (let [back (and (key? 1) (!= (bit-and (si (m-lean)) 1) 0)) on (and (key? 2) (!= (bit-and (si (m-lean)) 2) 0)) (w : F32) (sf (s-w))
+          (push : F32) (cond (and back (not on)) 0.0100 (and on (not back)) -0.0100 :else 0.0)
+          (nw : F32) (if (= push 0.0) (- (* w 0.88) 0.0008) (clamp-f (+ (if (< (* w push) 0.0) (* 0.8 w) w) push) -0.142 0.142))]
+      (sf! (s-w) nw) (sf! (s-ang) (+ (sf (s-ang)) nw)) (sf! (s-rot) (+ (sf (s-rot)) nw)))
+    (let [(nx : F32) (+ (sf (s-x)) (sf (s-vx))) (ny : F32) (+ (sf (s-y)) (sf (s-vy)))]
+      (when (not (wall! nx ny))
+        (let [(gy : F32) (ground-y nx)]
+          (sf! (s-x) nx) (sf! (s-y) ny)
+          (when (and (<= ny gy) (or (<= (sf (s-vy)) (* (sf (s-vx)) (ground-slope nx))) (< ny (- gy 1.0)))) (land! gy (ground-slope nx))))))))
+
+;; ---- up a wall; down on his face; and home -------------------------------------------------------------------------------------------------------------------
+(defn climb-ticks [] : I32 (+ 11 (i32 (* 4.2 (fmax2 0.0 (- (sf (s-to)) (sf (s-from))))))))
+(defn climb-tick! [] : Unit
+  (let [n (climb-ticks) t (si (m-t)) (u : F32) (clamp-f (/ (f32 t) (f32 n)) 0.0 1.0) (rise : F32) (clamp-f (/ u 0.8) 0.0 1.0) (over : F32) (clamp-f (/ (- u 0.7) 0.3) 0.0 1.0)]
+    (sf! (s-y) (lerp (sf (s-from)) (sf (s-to)) rise))
+    (sf! (s-x) (+ (- (sf (s-wall)) (k-reach)) (* over (+ (k-reach) 0.6))))
+    (sf! (s-ang) (* 0.75 (sf (s-ang))))
+    (when (>= t n) (sf! (s-y) (sf (s-to))) (sf! (s-v) 0.62) (sf! (s-ang) 0.0) (mode! (md-run)))))
+;; where he starts again after a gap: as far back as the ground goes on without a break, but no more than he needs to be running
+(defn run-up [(from : F32)] : F32
+  (let [(x : F32) from go true]
+    (dotimes [i 30] (when go (if (and (> (ground-y (- x 1.0)) 3.0) (< (fabs (- (ground-y x) (ground-y (- x 1.0)))) 0.8)) (set! x (- x 1.0)) (set! go false))))
+    (if go x (fmin2 from (+ x 1.5)))))
+(defn down-ticks [] : I32 (if (= (si (m-pit)) 1) 58 66))
+(defn down-tick! [] : Unit
+  (let [t (si (m-t))]
+    (if (= (si (m-pit)) 1)
+        (when (= t 20) (sf! (s-x) (run-up (sf (s-safe)))) (sf! (s-y) (ground-y (sf (s-x)))) (sf! (s-px) (sf (s-x))) (sf! (s-py) (sf (s-y))) (sf! (s-ang) 0.0) (sf! (s-pang) 0.0))
+        (let [(v : F32) (* 0.93 (sf (s-v))) (nx : F32) (+ (sf (s-x)) v)]
+          (sf! (s-v) v)
+          (when (and (< (step-between (+ (sf (s-x)) (k-reach)) (+ nx (k-reach))) 0) (> (ground-y nx) 3.0)) (sf! (s-x) nx))
+          (sf! (s-y) (fmax2 (ground-y (sf (s-x))) (- (sf (s-y)) 0.35)))
+          (sf! (s-ang) (+ (sf (s-ang)) (* 0.25 (wrap-pi (- (atan2f (ground-slope (sf (s-x))) 1.0) (sf (s-ang)))))))))
+    (when (>= t (down-ticks)) (sf! (s-breath) (fmax2 700.0 (sf (s-breath)))) (sf! (s-ang) (wrap-pi (sf (s-ang)))) (sf! (s-v) (if (= (si (m-pit)) 1) (k-run) 0.25)) (mode! (md-run)))))
+
+;; ---- a tick ----------------------------------------------------------------------------------------------------------------------------------------------------
+;; what counts: the clock, less half a second a flip and a fifth of a second an egg brought home; in ticks
+(defn run-time [] : I32 (max-i 0 (- (si (m-clock)) (+ (* (flip-ticks) (si (m-flips))) (* (egg-ticks) (si (m-eggs)))))))
+(defn tick! [] : Unit
+  (let [m (si (m-mode))]
+    (sf! (s-px) (sf (s-x))) (sf! (s-py) (sf (s-y))) (sf! (s-pang) (sf (s-ang))) (sf! (s-pcx) (sf (s-cx))) (sf! (s-pcy) (sf (s-cy)))
+    (si+! (m-tick) 1) (si+! (m-t) 1)
+    (when (and (!= m (md-ready)) (!= m (md-home))) (si+! (m-clock) 1))
+    (when (> (si (m-buffer)) 0) (si+! (m-buffer) -1))
+    (case m
+      0 (do (when (and (< (si (m-t)) 70) (= (mod (si (m-t)) 23) 1)) (snd! 10 0.6 1.0)) (when (>= (si (m-t)) 70) (snd! 10 0.9 1.6) (mode! (md-run))))
+      1 (run-tick!)
+      2 (air-tick!)
+      3 (climb-tick!)
+      4 (down-tick!)
+      (do (sf! (s-v) (* 0.94 (sf (s-v)))) (when (< (sf (s-x)) (+ (sf (s-end)) 7.0)) (sf! (s-x) (+ (sf (s-x)) (sf (s-v))))) (sf! (s-y) (ground-y (sf (s-x)))) (sf! (s-ang) 0.0)))
+    (sf! (s-duck) (+ (sf (s-duck)) (* 0.35 (- (if (and (key? 8) (= (si (m-mode)) (md-run))) 1.0 0.0) (sf (s-duck))))))
+    (sf! (s-air) (+ (sf (s-air)) (* 0.22 (- (if (= (si (m-mode)) (md-air)) 1.0 0.0) (sf (s-air))))))
+    (things-tick!)
+    ;; over the line with his feet down
+    (when (and (>= (sf (s-x)) (sf (s-end))) (= (si (m-mode)) (md-run))) (mode! (md-home)) (snd! 11 1.0 1.0) (bits! 30 (+ (sf (s-x)) 4.0) (+ (sf (s-y)) 5.0) 0.36 (rgb 246 196 58)) (home!))
+    (bits-tick!)
+    (rec-tick!)
+    (let [(vx : F32) (if (= (si (m-mode)) (md-air)) (sf (s-vx)) (sf (s-v)))]
+      (sf! (s-cx) (+ (sf (s-cx)) (* 0.10 (- (+ (sf (s-x)) (+ 7.0 (* 9.0 vx))) (sf (s-cx))))))
+      (sf! (s-cy) (+ (sf (s-cy)) (* 0.075 (- (fmax2 6.0 (sf (s-y))) (sf (s-cy)))))))
+    (si! (m-was) (si (m-keys)))))
+
+;; ---- the run, written down: where he was and what he was doing, every third tick (12 bytes). The best one runs along as a ghost ----------------------
+(defn rec-max [] : I32 7200)
+(defn rec-a [(best : I32) (i : I32)] : I32 (+ (if (= best 1) 3407872 3276800) (* i 12)))
+(defn rec-tick! [] : Unit
+  (let [m (si (m-mode)) i (/ (si (m-clock)) 3)]
+    (when (and (and (!= m (md-ready)) (!= m (md-home))) (and (= (mod (si (m-clock)) 3) 0) (< i (rec-max))))
+      (let [a (rec-a 0 i)]
+        (storef32! a (sf (s-x))) (storef32! (+ a 4) (sf (s-y)))
+        (store32! (+ a 8) (bit-or (bit-and (i32 (* 1000.0 (wrap-pi (sf (s-ang))))) 65535) (bit-or (shl (si (m-clip)) 16) (shl (clamp-i (i32 (/ (sf (s-gait)) 20.0)) 0 255) 24))))
+        (si! (m-recs) (+ i 1))))))
+(defn home! [] : Unit
+  (let [t (run-time) best (si (m-best))]
+    (si! (m-new-best) (b2i (or (= best 0) (< t best))))
+    (when (and (= (si (m-new-best)) 1) (= (si (m-demo)) 0))
+      (si! (m-best) t)
+      (dotimes [i (* 3 (si (m-recs)))] (store32! (+ (rec-a 1 0) (shl i 2)) (load32 (+ (rec-a 0 0) (shl i 2)))))
+      (store32! (- (rec-a 1 0) 4) (si (m-recs))))))
+(defn best-recs [] : I32 (load32 (- (rec-a 1 0) 4)))
+
+(defn begin! [(track : I32) (demo : I32) (best : I32)] : Unit
+  (do
+    (dotimes [k 64] (si! k 0))
+    (dotimes [i 64] (store32! (bita i 6) 0))
+    (si! (m-track) track) (si! (m-demo) demo) (si! (m-best) best)
+    (track-load! track)
+    (sf! (s-x) 8.0) (sf! (s-px) 8.0) (sf! (s-y) (ground-y 8.0)) (sf! (s-py) (sf (s-y))) (sf! (s-safe) 12.0)
+    (sf! (s-breath) 1000.0) (sf! (s-mix) 1.0) (sf! (s-cx) 16.0) (sf! (s-pcx) 16.0) (sf! (s-cy) (sf (s-y))) (sf! (s-pcy) (sf (s-y)))))

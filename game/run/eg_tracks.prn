@@ -1,0 +1,74 @@
+;; game/run/eg_tracks.prn -- the courses, as text, and reading them.
+;;
+;; A course is a row of letters with numbers after them, laid end to end from left to right, in units (half a metre each):
+;;   f L       flat                          r L H     a straight ramp, H up (or down)      u L H    the same, eased in and out
+;;   b L H     a hump                        s H       a step (a wall to climb, or a drop)  g L H    a gap down to the street; its far side H higher
+;;   m L       mud                           h         a hurdle, here                       d        a bar to duck under, here
+;;   e N Y A   N eggs from here on, Y over the ground, in an arc A high   c N Y A   N gold coins, the same way
+;;                     n        the nest: home
+;; Sixteen, four to each difficulty. The first and the fifth have changed places on purpose: the first thing you meet is a fifth course.
+(defn tracks [] : I32 16)
+(defn track-name [(k : I32)] : String
+  (case k 0 "Low Bridge" 1 "Paper Round" 2 "Rooftops" 3 "Bin Day" 4 "Practice Square" 5 "Mud Season" 6 "Washboard" 7 "Scaffold" 8 "Long Gaps" 9 "Switchyard" 10 "Wet Cement" 11 "Crane Yard" 12 "Last Bus" 13 "Storm Drain" 14 "Top Floor" "Nest Run"))
+(defn track-look [(k : I32)] : I32 (case k 0 4 1 5 2 1 3 2 4 0 5 2 6 3 7 6 8 5 9 6 10 2 11 4 12 3 13 6 14 7 7))        ; which hour of the day (game/run/eg_view.prn, hue)
+(defn demo-track [] : I32 4)                                      ; the title screen's
+(defn track-text [(k : I32)] : String
+  (case k
+    0 "f50 c2 2 0 d f34 d c2 9 0 f34 h f26 d f30 e3 2 0 d f20 c1 3 0 d f30 s4 f24 d c1 2 0 f24 s-4 f36 r14 6 c3 9 4 r26 -6 f26 d f22 h f24 d f22 h f30 g16 0 f30 d f26 c2 9 1 g16 0 f30 d f24 s5 c1 3 0 f24 d f20 r30 -5 f20 d c1 2 0 f24 d f40 n f50"
+    1 "f60 e3 3 0 f34 h c2 10 0 f44 g14 0 f40 c3 9 3 g16 0 f44 r12 4 f20 r14 -4 f36 h f30 e3 3 0 f20 c2 12 0 g16 0 f50 b36 5 c2 8 0 f40 h f54 c2 9 1 g18 0 f50 n f50"
+    2 "f50 r14 6 c3 9 3 g16 0 f54 c2 11 0 g20 0 f40 s5 f26 e3 3 0 g18 -5 f44 r16 8 c4 9 4 g26 -4 f16 r24 -4 f40 g18 0 f26 c1 12 0 g18 0 f26 g18 0 f46 s6 f20 s5 f24 e3 3 0 r40 -11 f30 r16 8 c3 9 4 g30 -8 f40 n f50"
+    3 "f56 s4 f30 c2 10 0 h f30 s-4 f36 s5 f24 e3 3 0 f20 s-5 f8 c1 2 0 f34 h f24 c2 10 0 h f34 s6 f26 s-3 f26 s-3 f34 e4 6 4 f40 s4 f20 s4 f20 c2 4 3 g14 -8 f40 h f30 c2 10 0 f36 n f50"
+    4 "f60 e3 3 0 f40 h c2 10 0 f40 h f30 e3 3 0 f30 h f36 r14 5 c3 8 4 r20 -5 f44 b40 5 f24 b40 5 f40 d f30 s4 f10 c1 9 0 f20 s-4 f40 r14 6 c3 8 3 g18 0 f60 r16 7 e5 7 4 f1 r34 -7 f40 h c1 10 0 f30 n f50"
+    5 "f50 h f30 c2 2 0 m30 f30 e3 3 0 r12 5 c3 8 4 f1 m24 r14 -5 f36 b34 6 m26 b34 6 f30 h f22 h f30 m40 r16 8 c4 9 5 m30 r30 -8 f30 d f26 c1 2 0 m24 f20 d f30 r14 6 c2 9 3 g18 0 m30 f40 e3 3 0 h f30 n f50"
+    6 "f50 b30 4 b30 5 b30 6 c4 9 3 b36 7 f40 b24 4 b24 4 b24 4 b24 4 f36 r18 9 e5 8 4 r40 -9 b40 8 c2 9 2 b40 8 f30 h f24 b30 6 b30 6 c3 10 3 b44 9 f36 r16 8 f2 r18 -8 r16 8 f2 r18 -8 r16 8 c4 9 5 f2 r44 -8 f40 n f50"
+    7 "f50 s6 f22 d f22 c2 9 1 g16 0 f22 s5 f24 e3 3 0 h f26 c2 6 2 g18 -6 f30 d c1 2 0 f24 s7 f20 d f24 c2 10 1 g18 0 f26 s-6 f34 h f24 s5 f18 s5 f10 c1 9 0 f12 g16 -4 f28 d f20 c1 2 0 f20 r30 -7 f30 h f30 r14 6 c3 9 3 g20 -5 f40 n f50"
+    8 "f60 g18 0 f40 r14 6 c3 9 3 g26 0 f30 r18 -6 f40 r16 8 c5 9 5 g38 -3 f14 r28 -5 f44 r16 9 g44 -5 e4 3 0 f20 r24 -4 f40 c2 12 1 g22 0 f30 g24 0 f40 r18 10 c5 10 6 g48 -7 f16 r26 -3 f50 r16 8 g36 -2 f22 r30 -6 f30 n f50"
+    9 "f50 s5 f22 s6 f10 c1 9 0 f12 e3 3 0 s5 f20 r36 -16 f36 h f20 s4 f18 d c1 2 0 f20 s-4 f34 r14 7 c3 9 4 g24 4 f24 c2 11 1 g20 -5 f24 s-6 f30 b34 7 h f26 b34 7 m20 r14 6 c4 9 5 g28 -6 f30 s7 f20 s4 f16 d f20 r40 -11 f30 h c1 10 0 f20 h f30 n f50"
+    10 "f50 r14 6 c3 9 3 g24 -4 m24 f30 h f24 c2 2 0 m30 d f30 r16 8 c4 9 4 g34 -5 m20 f40 g18 0 m16 f34 s6 m20 h f28 c2 10 1 g20 -4 m20 f36 r18 9 e5 8 5 g38 -8 f20 m30 s5 f10 c1 9 0 f14 d m24 f36 r14 6 c2 10 2 g24 -6 m30 f30 n f50"
+    11 "f50 s7 f22 s7 f22 c2 11 1 g20 -4 f24 s8 f20 d f24 c3 7 3 g26 -10 f30 r14 7 c3 10 4 g28 3 f26 h f20 s-7 f34 s8 f18 s8 f10 c1 9 0 f8 e3 3 0 r40 -14 f36 r16 9 c4 9 5 g40 -6 f24 d c1 2 0 f20 h f24 s6 f22 g20 -8 f40 n f50"
+    12 "f56 g22 0 f28 c2 12 1 g22 0 f28 g22 0 f36 h f18 h c1 10 0 f18 h f34 r16 9 c5 9 6 g42 -3 f14 r26 -6 f34 d f18 h f18 d c1 2 0 f30 r14 6 g26 0 f24 r14 6 c4 9 4 g30 -6 f34 b30 7 b30 7 c2 9 2 f24 g22 -6 f30 s8 f22 r24 -8 f30 h f40 n f50"
+    13 "f50 b30 6 m24 b30 6 c3 9 3 m24 f36 r16 8 c4 9 5 g36 -6 m20 f34 d f16 c1 2 0 m20 d f30 s6 f18 s7 f24 c2 7 2 g24 -13 m24 f36 r16 9 e5 9 6 g42 -6 f16 r26 -3 f34 h m20 h f30 b36 9 c2 9 2 b36 9 f30 r14 6 c3 9 3 g28 -4 m24 d f36 n f50"
+    14 "f50 s8 f20 s8 f20 c2 11 1 g20 0 f24 g20 5 f22 d f24 r14 7 c4 9 4 g32 2 f26 h f34 c2 11 1 g20 2 f24 d f20 h f24 s6 f20 r16 8 c4 10 5 g40 -12 f24 e3 3 0 r30 -10 f34 r18 10 c5 9 6 g46 -8 f18 r24 -6 f34 s8 f18 d c1 2 0 f20 g22 -6 f40 n f50"
+    "f50 r16 8 c4 9 5 g34 -4 f12 r24 -4 f34 d f24 h f24 s6 f20 c2 11 1 g18 0 f22 g18 -6 m24 f24 b36 8 c2 9 2 b36 8 f24 d f24 r18 10 c5 10 6 g42 -6 f14 r24 -4 f30 s5 f18 s6 f10 c1 9 0 f8 s5 f18 r20 -8 r20 -8 f36 h f20 d f22 h f20 d c1 2 0 f30 m26 r16 8 e4 9 4 g32 -4 f16 r26 -4 f36 r18 11 c2 9 2 f2 r48 -11 f40 n f50"))
+;; ticks: the time to beat. Between what an ordinary player does (tools/player.mjs) and the best run that takes every coin (tools/drive.mjs)
+(defn track-par [(k : I32)] : I32
+  (case k 0 1020 1 870 2 870 3 750 4 750 5 960 6 930 7 870 8 960 9 1050 10 960 11 900 12 900 13 960 14 900 1260))
+
+(defn hurdle-high [] : F32 1.7) (defn bar-under [] : F32 3.7) (defn bar-over [] : F32 5.4)
+(defn eases [(t : F32)] : F32 (* 0.5 (- 1.0 (cosf (* 3.1415927 t)))))
+(defn track-load! [(k : I32)] : Unit
+  (let [s (str-addr (track-text k)) i 0 (x : F32) 0.0 (h : F32) 10.0 going true]
+    (si! (m-points) 0) (si! (m-things) 0) (si! (m-total) 0) (si! (m-coin-total) 0)
+    (pt! -200.0 h) (pt! 0.0 h)
+    (loop [n 0]
+      (when (and going (< n 400))
+        (let [c (load8 (+ s i)) (a : F32) 0.0 (b : F32) 0.0 (d : F32) 0.0 got 0]
+          (if (= c 0) (set! going false)
+              (do
+                (set! i (+ i 1))
+                ;; up to three numbers after the letter
+                (loop [q 0]
+                  (when (< q 3)
+                    (loop [w 0] (when (and (< w 4) (= (load8 (+ s i)) 32)) (set! i (+ i 1)) (recur (+ w 1))))
+                    (let [neg (= (load8 (+ s i)) 45) j (if neg (+ i 1) i) v 0 digits 0]
+                      (loop [w 0] (let [e (load8 (+ s (+ j digits)))] (when (and (< w 6) (and (>= e 48) (<= e 57))) (set! v (+ (* v 10) (- e 48))) (set! digits (+ digits 1)) (recur (+ w 1)))))
+                      (when (> digits 0)
+                        (set! i (+ j digits)) (set! got (+ got 1))
+                        (let [(f : F32) (f32 (if neg (- 0 v) v))] (case q 0 (set! a f) 1 (set! b f) (set! d f)))
+                        (recur (+ q 1))))))
+                (loop [w 0] (when (and (< w 4) (= (load8 (+ s i)) 32)) (set! i (+ i 1)) (recur (+ w 1))))
+                (case c
+                  102 (do (set! x (+ x a)) (pt! x h))
+                  114 (do (set! x (+ x a)) (set! h (+ h b)) (pt! x h))
+                  117 (do (dotimes [q 10] (let [(t : F32) (* 0.1 (f32 (+ q 1)))] (pt! (+ x (* a t)) (+ h (* b (eases t)))))) (set! x (+ x a)) (set! h (+ h b)))
+                  98 (do (dotimes [q 14] (let [(t : F32) (/ (f32 (+ q 1)) 14.0)] (pt! (+ x (* a t)) (+ h (* b (eases (* 2.0 t))))))) (set! x (+ x a)))
+                  115 (do (set! h (+ h a)) (pt! x h))
+                  103 (do (pt! x 0.0) (set! x (+ x a)) (pt! x 0.0) (set! h (+ h b)) (pt! x h))
+                  109 (do (thing! 4 x h a) (set! x (+ x a)) (pt! x h))
+                  104 (thing! 2 x h 0.0)
+                  100 (thing! 3 x h 0.0)
+                  101 (let [m (i32 a)] (dotimes [q m] (thing! 1 (+ x (* 5.0 (f32 q))) (+ h (+ b (* d (sinf (/ (* 3.1415927 (+ (f32 q) 0.5)) a)))))  0.0)) (si+! (m-total) m))
+                  99 (let [m (i32 a)] (dotimes [q m] (thing! 5 (+ x (* 5.0 (f32 q))) (+ h (+ b (* d (sinf (/ (* 3.1415927 (+ (f32 q) 0.5)) a))))) 0.0)) (si+! (m-coin-total) m))
+                  110 (sf! (s-end) x)
+                  unit))))
+        (recur (+ n 1))))))

@@ -1,0 +1,68 @@
+;; page/host/eg_sound.prn -- the wasm posts what happened (game/run/eg_state.prn, snd!); this makes it of oscillators and noise. After GF's shankphone/host.
+(def actx null) (def noise-buf null) (def snd-seen 0)
+(defn ensure-audio! [] : Unit
+  (if (not (js/null? actx))
+      (when (= (js/get actx "state") "suspended") (js/call actx "resume"))
+      (when (js/defined? "AudioContext")
+        (do (set! actx (js/new "AudioContext"))
+            (let [rate (js/get actx "sampleRate") buf (js/call actx "createBuffer" 1 rate rate) ch (js/call buf "getChannelData" 0)]
+              (do (dotimes [i rate] (js/aset! ch i (- (* 2.0 (js/call (js/global "Math") "random")) 1.0))) (set! noise-buf buf)))))))
+(defn hear? [] : Bool (and sound (and (not (js/null? actx)) (= (js/get actx "state") "running"))))
+(defn out-node [(gain : F64) (t : F64) (dur : F64)] : Any
+  (let [g (js/call actx "createGain")]
+    (do (js/call (js/get g "gain") "setValueAtTime" gain t) (js/call (js/get g "gain") "exponentialRampToValueAtTime" 0.0001 (+ t dur)) (js/call g "connect" (js/get actx "destination")) g)))
+(defn tone! [(f0 : F64) (f1 : F64) (dur : F64) (gain : F64) (kind : String) (delay : F64)] : Unit
+  (let [t (+ (js/get actx "currentTime") delay) o (js/call actx "createOscillator")]
+    (do (js/set! o "type" kind) (js/call (js/get o "frequency") "setValueAtTime" f0 t) (js/call (js/get o "frequency") "exponentialRampToValueAtTime" f1 (+ t dur))
+        (js/call o "connect" (out-node gain t dur)) (js/call o "start" t) (js/call o "stop" (+ t (+ dur 0.03))))))
+(defn hiss! [(dur : F64) (gain : F64) (cutoff : F64) (kind : String)] : Unit
+  (let [t (js/get actx "currentTime") s (js/call actx "createBufferSource") f (js/call actx "createBiquadFilter")]
+    (do (js/set! s "buffer" noise-buf) (js/set! f "type" kind) (js/call (js/get f "frequency") "setValueAtTime" cutoff t)
+        (js/call s "connect" f) (js/call f "connect" (out-node gain t dur)) (js/call s "start" t) (js/call s "stop" (+ t (+ dur 0.03))))))
+;; 1 jump  2 land  3 fall  4 an egg breaks  5 grabs a ledge  6 an egg  7 a hurdle  8 out of breath  9 a flip  10 the count  11 home  12 a coin  13 the last coin
+(defn sound! [(id : I32) (gain : F64) (p : F64)] : Unit
+  (let [g (* gain 0.20)]
+    (case id
+      1 (do (tone! 210.0 430.0 0.12 (* g 0.7) "triangle" 0.0) (hiss! 0.06 (* g 0.4) 1200.0 "lowpass"))
+      2 (do (hiss! 0.10 g 620.0 "lowpass") (tone! 120.0 62.0 0.10 g "sine" 0.0))
+      3 (do (hiss! 0.26 (* g 1.3) 900.0 "lowpass") (tone! 170.0 46.0 0.30 g "sawtooth" 0.0))
+      4 (do (hiss! 0.09 g 3200.0 "highpass") (tone! 520.0 180.0 0.12 (* g 0.7) "triangle" 0.05))
+      5 (hiss! 0.12 (* g 0.8) 1500.0 "bandpass")
+      6 (do (tone! (* 660.0 p) (* 664.0 p) 0.08 (* g 0.7) "triangle" 0.0) (tone! (* 990.0 p) (* 996.0 p) 0.14 (* g 0.7) "triangle" 0.06))
+      7 (do (tone! 340.0 150.0 0.09 g "square" 0.0) (hiss! 0.08 g 1800.0 "lowpass"))
+      8 (do (hiss! 0.28 (* g 0.7) 700.0 "bandpass"))
+      9 (do (tone! 523.0 525.0 0.09 g "triangle" 0.0) (tone! 659.0 661.0 0.09 g "triangle" 0.08) (tone! 784.0 788.0 0.20 g "triangle" 0.16))
+      10 (tone! (* 440.0 p) (* 440.0 p) 0.10 (* g 0.6) "square" 0.0)
+      11 (do (tone! 523.0 525.0 0.12 g "triangle" 0.0) (tone! 659.0 661.0 0.12 g "triangle" 0.12) (tone! 784.0 786.0 0.12 g "triangle" 0.24) (tone! 1047.0 1050.0 0.40 g "triangle" 0.36))
+      12 (do (tone! 1319.0 1320.0 0.05 (* g 0.7) "square" 0.0) (tone! 1976.0 1977.0 0.16 (* g 0.7) "square" 0.05))
+      13 (do (tone! 1319.0 1320.0 0.06 (* g 0.8) "square" 0.0) (tone! 1568.0 1569.0 0.06 (* g 0.8) "square" 0.06) (tone! 1976.0 1977.0 0.06 (* g 0.8) "square" 0.12) (tone! 2637.0 2638.0 0.26 (* g 0.8) "square" 0.18))
+      unit)))
+(defn sounds! [] : Unit
+  (let [base (js/call x "eg_sounds") v (js/new "DataView" (js/get mem "buffer")) head (js/call v "getInt32" base true)]
+    (do (when (or (< head snd-seen) (> (- head snd-seen) 8)) (set! snd-seen (math/max 0 (- head 8))))
+        (when (hear?)
+          (loop [i snd-seen]
+            (when (< i head)
+              (do (let [a (+ (+ base 16) (* (bit-and i 31) 12))] (sound! (js/call v "getInt32" a true) (js/call v "getFloat32" (+ a 4) true) (js/call v "getFloat32" (+ a 8) true)))
+                  (recur (+ i 1))))))
+        (set! snd-seen head))))
+
+;; ---- the music: music.wasm (game/music.modules, out of PARENA) renders it, this queues it a third of a second ahead -------------------------------
+(def mus null) (def mus-gain null) (def mus-next 0.0) (def mus-track 0) (def mus-heard false)
+(defn on-music [(result : Any)] : Unit (do (set! mus (js/get (js/get result "instance") "exports")) (js/call mus "sp_music_volume" 50) (js/call mus "sp_music_soon" 1)))
+(defn mus-block! [] : Unit
+  (let [n (js/call mus "sp_music_render" 2048) rate (js/call mus "sp_music_rate") f (js/new "Float32Array" (js/get (js/get mus "memory") "buffer") (js/call mus "sp_music_addr") (* n 2))
+        buf (js/call actx "createBuffer" 2 n rate) l (js/call buf "getChannelData" 0) r (js/call buf "getChannelData" 1) s (js/call actx "createBufferSource")]
+    (do (dotimes [i n] (do (js/aset! l i (js/aget f (* i 2))) (js/aset! r i (js/aget f (+ (* i 2) 1)))))
+        (js/set! s "buffer" buf) (js/call s "connect" mus-gain) (js/call s "start" mus-next) (set! mus-next (+ mus-next (/ n rate))))))
+(defn music-frame! [] : Unit
+  (when (and (not (js/null? mus)) (and (not (js/null? actx)) (= (js/get actx "state") "running")))
+    (let [t (js/get actx "currentTime") on (and music (and (= view "play") (!= sheet "pause")))]
+      (do
+        (when (js/null? mus-gain) (do (set! mus-gain (js/call actx "createGain")) (js/set! (js/get mus-gain "gain") "value" 0.0) (js/call mus-gain "connect" (js/get actx "destination"))))
+        (when (!= on mus-heard) (do (set! mus-heard on) (js/call (js/get mus-gain "gain") "setTargetAtTime" (if on 0.42 0.0) t 0.12)))
+        (when on
+          (do (when (= mus-track 0) (do (set! mus-track 2) (js/call mus "sp_music_restart" 2)))
+              (when (< mus-next (+ t 0.02)) (set! mus-next (+ t 0.05)))
+              (dotimes [k 4] (when (< mus-next (+ t 0.35)) (mus-block!)))))))))
+(start (boot))

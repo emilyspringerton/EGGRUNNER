@@ -1,0 +1,90 @@
+;; game/run/eg_state.prn -- everything a run is, in fixed words of memory. No allocator anywhere.
+;;
+;; The course runs along world -z: X (how far along it) is -z, Y is up, and you look at it from +x. 1 unit is half a metre; 60 ticks a second.
+;;   0x310000 state    64 words: 0..31 F32, 32..63 I32
+;;   0x311000 points   the ground's outline: X, height (F32 each)          0x318000 things   8 words each: kind X Y a b taken . .
+;;   0x31C000 bits     dust, shell, feathers: 64 of 8 words                0x320000 / 0x340000 this run and the best one, for the ghost
+;;   0x360000 the page's numbers                                           0x361000 sounds: a ring of 32
+(defn sta [(k : I32)] : I32 (+ 3211264 (shl k 2)))
+(defn sf [(k : I32)] : F32 (loadf32 (sta k)))
+(defn sf! [(k : I32) (v : F32)] : Unit (storef32! (sta k) v))
+(defn si [(k : I32)] : I32 (load32 (sta k)))
+(defn si! [(k : I32) (v : I32)] : Unit (store32! (sta k) v))
+(defn si+! [(k : I32) (v : I32)] : Unit (si! k (+ (si k) v)))
+
+(defn s-x [] : I32 0) (defn s-y [] : I32 1)                     ; under his middle, at his feet
+(defn s-v [] : I32 2)                                           ; on the ground: how fast, along it
+(defn s-vx [] : I32 3) (defn s-vy [] : I32 4)                   ; in the air
+(defn s-ang [] : I32 5) (defn s-w [] : I32 6)                   ; how he is tipped, radians, + nose up; how fast that changes
+(defn s-rot [] : I32 7)                                         ; how far round he has gone since he left the ground
+(defn s-px [] : I32 8) (defn s-py [] : I32 9) (defn s-pang [] : I32 10)      ; where all that was a tick ago
+(defn s-breath [] : I32 11)                                     ; 0..1000
+(defn s-air [] : I32 12)                                        ; 0 standing on it .. 1 off it: what he is tipped about
+(defn s-from [] : I32 13) (defn s-to [] : I32 14) (defn s-wall [] : I32 15)      ; a climb: from this height to that, up the wall at X
+(defn s-cx [] : I32 16) (defn s-cy [] : I32 17)                 ; the camera
+(defn s-safe [] : I32 18)                                       ; the last good place to stand
+(defn s-gait [] : I32 19) (defn s-gait-was [] : I32 20) (defn s-mix [] : I32 21)    ; his animation: where in the clip, where in the last one, how far across
+(defn s-end [] : I32 22)                                        ; X of the nest
+(defn s-duck [] : I32 23)                                       ; 0..1
+(defn s-pcx [] : I32 24) (defn s-pcy [] : I32 25)
+
+(defn m-mode [] : I32 32) (defn m-t [] : I32 33)                ; what he is doing, for how many ticks
+(defn md-ready [] : I32 0) (defn md-run [] : I32 1) (defn md-air [] : I32 2) (defn md-climb [] : I32 3) (defn md-down [] : I32 4) (defn md-home [] : I32 5)
+(defn m-clock [] : I32 34) (defn m-eggs [] : I32 35) (defn m-lost [] : I32 36) (defn m-flips [] : I32 37) (defn m-winded [] : I32 38)
+(defn m-keys [] : I32 39) (defn m-was [] : I32 40)              ; 1 back  2 on  4 jump  8 duck
+(defn m-lean [] : I32 41)                                       ; which of back and on have been let go of since he left the ground: only those lean him
+(defn m-pit [] : I32 42) (defn m-msg [] : I32 43) (defn m-msg-n [] : I32 44) (defn m-msg-t [] : I32 45)
+(defn m-coyote [] : I32 46) (defn m-buffer [] : I32 47) (defn m-held [] : I32 48)
+(defn m-track [] : I32 49) (defn m-total [] : I32 50) (defn m-demo [] : I32 51) (defn m-pause [] : I32 52)
+(defn m-clip [] : I32 53) (defn m-clip-was [] : I32 54) (defn m-points [] : I32 55) (defn m-things [] : I32 56) (defn m-recs [] : I32 57) (defn m-best [] : I32 58)
+(defn m-coins [] : I32 26) (defn m-coin-total [] : I32 27)         ; whole numbers, among the F32s
+(defn m-tick [] : I32 59) (defn m-cleans [] : I32 60) (defn m-sprint [] : I32 61) (defn m-new-best [] : I32 62) (defn m-off [] : I32 63)
+
+;; ---- the ground's outline, and what stands on it --------------------------------------------------------------------------------------
+(defn pta [(i : I32)] : I32 (+ 3215360 (shl i 3)))
+(defn pt-x [(i : I32)] : F32 (loadf32 (pta i)))
+(defn pt-h [(i : I32)] : F32 (loadf32 (+ (pta i) 4)))
+(defn pt! [(x : F32) (h : F32)] : Unit
+  (let [i (si (m-points))] (when (< i 3000) (storef32! (pta i) x) (storef32! (+ (pta i) 4) h) (si+! (m-points) 1))))
+(defn tha [(i : I32) (k : I32)] : I32 (+ 3244032 (+ (shl i 5) (shl k 2))))
+(defn th-kind [(i : I32)] : I32 (load32 (tha i 0)))             ; 1 an egg  2 a hurdle  3 a bar  4 mud (a = how long)  5 a gold coin
+(defn th-x [(i : I32)] : F32 (loadf32 (tha i 1))) (defn th-y [(i : I32)] : F32 (loadf32 (tha i 2))) (defn th-a [(i : I32)] : F32 (loadf32 (tha i 3)))
+(defn th-gone [(i : I32)] : I32 (load32 (tha i 5)))             ; the tick it was taken or knocked over, 0 still there
+(defn thing! [(kind : I32) (x : F32) (y : F32) (a : F32)] : Unit
+  (let [i (si (m-things))]
+    (when (< i 250)
+      (store32! (tha i 0) kind) (storef32! (tha i 1) x) (storef32! (tha i 2) y) (storef32! (tha i 3) a) (store32! (tha i 5) 0) (si+! (m-things) 1))))
+;; the last point at or before x. Where there is a step two points share an x: the later one, the far side's, is the answer
+(defn pt-at [(x : F32)] : I32
+  (let [lo 0 hi (- (si (m-points)) 1)]
+    (loop [n 0]
+      (when (and (< lo hi) (< n 20))
+        (let [mid (/ (+ (+ lo hi) 1) 2)] (if (<= (pt-x mid) x) (set! lo mid) (set! hi (- mid 1))))
+        (recur (+ n 1))))
+    lo))
+(defn ground-slope [(x : F32)] : F32
+  (let [i (pt-at x) j (min-i (+ i 1) (- (si (m-points)) 1)) (dx : F32) (- (pt-x j) (pt-x i))] (if (< dx 0.001) 0.0 (/ (- (pt-h j) (pt-h i)) dx))))
+(defn ground-y [(x : F32)] : F32 (let [i (pt-at x)] (+ (pt-h i) (* (ground-slope x) (- x (pt-x i))))))
+
+;; ---- sounds and words for the page ---------------------------------------------------------------------------------------------------------
+(defn snd-at [] : I32 3543040)
+(defn snd! [(id : I32) (gain : F32) (pitch : F32)] : Unit
+  (when (= (si (m-demo)) 0)
+    (let [h (load32 (snd-at)) a (+ (+ (snd-at) 16) (* (bit-and h 31) 12))]
+      (store32! a id) (storef32! (+ a 4) gain) (storef32! (+ a 8) pitch) (store32! (snd-at) (+ h 1)))))
+(defn say! [(id : I32) (n : I32)] : Unit (do (si! (m-msg) id) (si! (m-msg-n) n) (si+! (m-msg-t) 1)))
+
+;; ---- bits that fly -----------------------------------------------------------------------------------------------------------------------------
+(defn bita [(i : I32) (k : I32)] : I32 (+ 3260416 (+ (shl i 5) (shl k 2))))      ; X Y side vx vy vside, ticks left, colour
+(defn bits! [(n : I32) (x : F32) (y : F32) (force : F32) (col : I32)] : Unit
+  (dotimes [k n]
+    (let [i (fx-rnd 64)]
+      (storef32! (bita i 0) x) (storef32! (bita i 1) y) (storef32! (bita i 2) (* 2.0 (fx-rand-f)))
+      (storef32! (bita i 3) (* force (fx-rand-f))) (storef32! (bita i 4) (* force (+ 0.3 (fx-rand-unit)))) (storef32! (bita i 5) (* force (fx-rand-f)))
+      (store32! (bita i 6) (+ 22 (fx-rnd 22))) (store32! (bita i 7) col))))
+(defn bits-tick! [] : Unit
+  (dotimes [i 64]
+    (when (> (load32 (bita i 6)) 0)
+      (store32! (bita i 6) (- (load32 (bita i 6)) 1))
+      (dotimes [k 3] (storef32! (bita i k) (+ (loadf32 (bita i k)) (loadf32 (bita i (+ k 3))))))
+      (storef32! (bita i 4) (- (loadf32 (bita i 4)) 0.018)))))

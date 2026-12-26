@@ -1,0 +1,233 @@
+;; page/host/eg_host.prn -- EGGRUNNER's page. PARENA, compiled to TypeScript, type-stripped to host.js (scripts/build.sh). There is no hand-written
+;; JavaScript, and there is no game in here: game.wasm imports nothing, so the page does what only a page can.
+;;   the picture   the wasm paints 640 x 360, the canvas doubles it with hard edges
+;;   the hands     a keyboard, four thumb buttons or a pad: they all become four bits (eg_keys)
+;;   the words     the clock, what just happened, the end of a run
+;;   what is kept  best times and the best runs, in this browser. Where a page may keep nothing (some frames), the game plays and forgets
+
+(def x null) (def mem null)                                  ; game.wasm's exports
+(def pen null) (def small null) (def small-pen null) (def image null) (def hud null)
+(def store null)
+(def view "home")                                            ; home, play
+(def sheet "")                                               ; "", pause, over
+(def track 0)
+(def keys-down 0) (def thumbs 0) (def pad-bits 0) (def held null) (def pad-was 0)
+(def shown null) (def msg-seen 0) (def tip-until 0.0) (def ended false)
+(def sound true) (def music true)
+
+(defn doc [] : Any (js/global "document"))
+(defn win [] : Any (js/global "window"))
+(defn body [] : Any (js/get (doc) "body"))
+(defn el [(id : String)] : Any (js/call (doc) "getElementById" id))
+(defn on! [(id : String) (ev : String) (f : Any)] : Unit (js/call (el id) "addEventListener" ev f))
+(defn hide! [(id : String) (h : Bool)] : Unit (js/set! (el id) "hidden" h))
+(defn put! [(id : String) (v : Any)] : Unit (let [s (str v)] (when (!= (js/aget shown id) s) (do (js/aset! shown id s) (js/set! (el id) "textContent" s)))))
+(defn data! [(e : Any) (k : String) (v : Any)] : Unit (let [s (str v) d (js/get e "dataset")] (when (!= (js/aget d k) s) (js/aset! d k s))))
+(defn wide! [(id : String) (permille : I32)] : Unit
+  (let [k (str id "%")] (when (!= (js/aget shown k) permille) (do (js/aset! shown k permille) (js/set! (js/get (el id) "style") "transform" (str "scaleX(" (/ permille 1000.0) ")"))))))
+(defn left! [(id : String) (permille : I32)] : Unit
+  (let [k (str id "<")] (when (!= (js/aget shown k) permille) (do (js/aset! shown k permille) (js/set! (js/get (el id) "style") "left" (str (/ permille 10.0) "%"))))))
+(defn num [(s : Any)] : I32 (js/call-fn (js/global "parseInt") s 10))
+(defn h [(k : I32)] : I32 (js/aget hud k))
+(defn text-of [(a : I32)] : String
+  (let [b (js/new "Uint8Array" (js/get mem "buffer")) s ""]
+    (loop [i a] (when (!= (js/aget b i) 0) (do (set! s (str s (js/call (js/global "String") "fromCharCode" (js/aget b i)))) (recur (+ i 1)))))
+    s))
+;; ticks -> "14.25"
+(defn clock [(t : I32)] : String (js/call (js/new "Number" (/ t 60.0)) "toFixed" 2))
+(defn stars [(n : I32)] : String (cond (>= n 3) "★★★" (= n 2) "★★☆" (= n 1) "★☆☆" :else "☆☆☆"))
+(defn nothing! [(e : Any)] : Unit unit)
+
+;; ---- keeping things. A promise's own function may throw: that is a promise broken, not a page broken ---------------------------------------
+(def keep-key "") (def keep-value "")
+(defn keep-now [(done : Any)] : Unit (do (js/call store "setItem" keep-key keep-value) (js/call-fn done 1)))
+(defn keep! [(k : String) (v : Any)] : Unit
+  (when (not (js/null? store))
+    (do (set! keep-key (str "eggrunner." k)) (set! keep-value (str v))
+        (js/call (js/new "Promise" (callback keep-now)) "catch" (callback nothing!)))))
+(defn recall [(k : String) (dflt : String)] : String
+  (if (js/null? store) dflt (let [v (js/call store "getItem" (str "eggrunner." k))] (if (js/null? v) dflt v))))
+(defn find-store [(done : Any)] : Unit
+  (let [s (js/get (win) "localStorage")] (do (js/call s "setItem" "eggrunner.here" "1") (js/call-fn done s))))
+(defn best-of [(k : I32)] : I32 (num (recall (str "best." k) "0")))
+(defn stars-of [(k : I32)] : I32 (num (recall (str "stars." k) "0")))
+(defn gold-of [(k : I32)] : I32 (num (recall (str "gold." k) "0")))
+(defn keep-ghost! [] : Unit
+  (let [n (js/call x "eg_ghost_n") b (js/new "Uint8Array" (js/get mem "buffer") (js/call x "eg_ghost") (* 12 n)) s ""]
+    (do (dotimes [i (js/get b "length")] (set! s (str s (js/call (js/global "String") "fromCharCode" (js/aget b i)))))
+        (keep! (str "ghost." track) (js/call-fn (js/global "btoa") s)))))
+(defn give-ghost! [] : Unit
+  (let [t (recall (str "ghost." track) "")]
+    (if (= t "") (js/call x "eg_ghost_set" 0)
+        (let [s (js/call-fn (js/global "atob") t) n (js/get s "length") b (js/new "Uint8Array" (js/get mem "buffer") (js/call x "eg_ghost") n)]
+          (do (dotimes [i n] (js/aset! b i (js/call s "charCodeAt" i))) (js/call x "eg_ghost_set" (math/floor (/ n 12.0))))))))
+
+;; ---- screens -------------------------------------------------------------------------------------------------------------------------------------
+(defn paint! [] : Unit (do (data! (body) "view" view) (data! (body) "sheet" sheet) (hide! "home" (!= view "home")) (hide! "play" (!= view "play")) (hide! "sheet" (= sheet "")) (hide! "pause-part" (!= sheet "pause")) (hide! "over-part" (!= sheet "over"))))
+(defn let-go! [] : Unit (do (set! keys-down 0) (set! thumbs 0) (set! held (js/obj)) (let [all (js/call (doc) "querySelectorAll" ".act")] (dotimes [i (js/get all "length")] (js/call (js/get (js/aget all i) "classList") "remove" "down")))))
+(defn say! [(t : String) (ms : F64) (good : I32)] : Unit
+  (do (put! "tip" t) (data! (el "tip") "good" good) (hide! "tip" false) (set! tip-until (+ (js/call (js/global "performance") "now") ms))))
+(defn hint [(k : I32)] : String
+  (case k 0 "Striped bar: duck. Hurdle: jump." 1 "Hold jump to go higher." 2 "Sprint into the ramps." 3 "He climbs any ledge he can reach." 4 "In the air, lean. Match the slope when you land." 5 "Mud is slow."
+          6 "A clean landing pays in speed." 7 "You can't jump while ducking." 8 "Sprint into the long ones." ""))
+(defn start! [(k : I32)] : Unit
+  (do (ensure-audio!) (let-go!) (set! track k) (set! ended false) (set! view "play") (set! sheet "")
+      (give-ghost!) (js/call x "eg_start" k (best-of k)) (js/call x "eg_pause" 0)
+      (js/call x "eg_hud") (set! msg-seen (h 10))
+      (put! "course" (text-of (js/call x "eg_name" k))) (hide! "rival" (= (best-of k) 0))
+      (hide! "tip" true) (set! tip-until 0.0) (when (!= (hint k) "") (say! (hint k) 3200.0 0))
+      (put! "beat" (str "Beat " (clock (js/call x "eg_par" k))))
+      (paint!) (js/call (win) "focus")))
+(defn go-home! [] : Unit
+  (do (let-go!) (set! view "home") (set! sheet "") (js/call x "eg_demo") (js/call x "eg_pause" 0) (courses!) (paint!) (js/call (el "btn-play") "focus" (js/obj "preventScroll" true))))
+(defn pause! [] : Unit (when (and (= view "play") (= sheet "")) (do (let-go!) (set! sheet "pause") (js/call x "eg_pause" 1) (paint!) (js/call (el "btn-resume") "focus"))))
+(defn resume! [] : Unit (do (set! sheet "") (js/call x "eg_pause" 0) (paint!)))
+;; where Play goes: the first course you have not brought an egg home from, or the last one you ran
+(defn next-up [] : I32 (let [k -1] (do (dotimes [i (js/call x "eg_tracks")] (when (and (< k 0) (= (best-of i) 0)) (set! k i))) (if (< k 0) track k))))
+(defn tiles [] : Any (js/call (el "courses") "querySelectorAll" "button"))
+(defn courses! [] : Unit
+  (let [got 0 n (js/call x "eg_tracks") all (tiles)]
+    (do (dotimes [k n]
+          (let [s (stars-of k) t (js/aget all k)]
+            (do (set! got (+ got s)) (data! t "n" s)
+                (js/call t "setAttribute" "aria-label" (str (+ k 1) ", " (text-of (js/call x "eg_name" k)) ", " s " of 3 stars"))
+                (js/set! (js/call t "querySelector" "i") "textContent" (stars s)))))
+        (put! "got" (str got " of " (* 3 n) " stars"))
+        (put! "play-word" (if (= (best-of 0) 0) "Play" (str "Course " (+ 1 (next-up)))))
+        (about! (next-up)))))
+;; the line under the courses: the one you are pointing at
+(defn about! [(k : I32)] : Unit
+  (put! "about" (str (text-of (js/call x "eg_name" k)) (if (= (best-of k) 0) (str ". Beat " (clock (js/call x "eg_par" k))) (str ". " (clock (best-of k)) ", " (gold-of k) (if (= (gold-of k) 1) " coin" " coins"))))))
+(defn on-point [(e : Any)] : Unit
+  (let [b (js/call (js/get e "target") "closest" "button")] (when (and (not (js/null? x)) (not (js/null? b))) (about! (num (js/get (js/get b "dataset") "k"))))))
+(defn over! [] : Unit
+  (let [time (h 11) s (h 14) k track better (= (h 13) 1) quick (<= (h 11) (h 23)) all (= (h 21) (h 22)) last (>= (+ track 1) (js/call x "eg_tracks"))]
+    (do (set! ended true) (set! sheet "over")
+        (when better (do (keep! (str "best." k) time) (keep-ghost!)))
+        (when (> s (stars-of k)) (keep! (str "stars." k) s))
+        (when (> (h 21) (gold-of k)) (keep! (str "gold." k) (h 21)))
+        (put! "over-time" (clock time)) (put! "over-course" (text-of (js/call x "eg_name" k))) (put! "over-best" (if better "Your best time" (str "Best " (clock (h 12)))))
+        (put! "over-sum" (str (clock (h 1)) " on the clock" (if (> (h 2) 0) (str ", less " (clock (* 12 (h 2))) " for " (h 2) (if (= (h 2) 1) " egg" " eggs")) "") (if (> (h 4) 0) (str ", less " (clock (* 30 (h 4))) " for " (h 4) (if (= (h 4) 1) " flip" " flips")) "")))
+        (data! (el "won-time") "got" (if quick 1 0)) (put! "won-time-word" (str "Under " (clock (h 23))))
+        (data! (el "won-gold") "got" (if all 1 0)) (put! "won-gold-word" (str (h 21) " of " (h 22) " coins"))
+        (hide! "btn-next" last)
+        (paint!) (js/call (if last (el "btn-again") (el "btn-next")) "focus"))))
+
+;; ---- each picture ------------------------------------------------------------------------------------------------------------------------------------
+(defn message! [(id : I32) (n : I32)] : Unit
+  (case id 1 (say! "Tripped" 900.0 0) 2 (say! "Mind the bar" 1400.0 0) 3 (say! "Out of breath" 1400.0 0) 4 (say! "Missed it" 1400.0 0) 5 (say! (str "Bad landing") 1400.0 0) 6 (say! "Too high" 1200.0 0) 7 (say! "Clean landing" 900.0 1)
+           8 (say! (if (> n 1) (str n " backflips") "Backflip") 1500.0 1) 9 (say! (if (> n 1) (str n " front flips") "Front flip") 1500.0 1) unit))
+(defn frame [(t : F64)] : Unit
+  (do (js/call (win) "requestAnimationFrame" (callback frame))
+      (pads!)
+      (when (= view "play") (js/call x "eg_keys" (if (= sheet "") (bit-or keys-down (bit-or thumbs pad-bits)) 0)))
+      (js/call x "eg_frame" t)
+      (js/call small-pen "putImageData" image 0 0) (js/call pen "drawImage" small 0 0 1280 720)
+      (js/call x "eg_hud")
+      (when (= view "play")
+        (do
+          (put! "time" (clock (h 1))) (put! "eggs" (h 2)) (put! "coins" (str (h 21) "/" (h 22))) (data! (el "beat") "late" (if (> (h 1) (h 23)) 1 0))
+          (wide! "breath" (h 5)) (data! (el "breath") "spent" (if (> (h 6) 0) 1 0)) (left! "you" (h 7)) (left! "rival" (math/max 0 (h 20)))
+          (data! (body) "air" (if (= (h 0) 2) 1 0))
+          (when (!= (h 10) msg-seen) (do (set! msg-seen (h 10)) (message! (h 8) (h 9))))
+          (when (and (> tip-until 0.0) (> (js/call (js/global "performance") "now") tip-until)) (do (set! tip-until 0.0) (hide! "tip" true)))
+          (when (and (not ended) (and (= (h 0) 5) (> (h 16) 100))) (over!))))
+      (sounds!) (music-frame!)))
+
+;; ---- hands --------------------------------------------------------------------------------------------------------------------------------------------
+(defn key-bit [(k : String)] : I32
+  (cond (or (= k "ArrowLeft") (= k "KeyA")) 1 (or (= k "ArrowRight") (or (= k "KeyD") (or (= k "ShiftLeft") (= k "ShiftRight")))) 2
+        (or (= k "ArrowUp") (or (= k "KeyW") (= k "Space"))) 4 (or (= k "ArrowDown") (= k "KeyS")) 8 :else 0))
+(defn on-keydown [(e : Any)] : Unit
+  (let [k (js/get e "code") b (key-bit k)]
+    (cond (js/null? x) unit
+          (or (js/get e "ctrlKey") (or (js/get e "metaKey") (js/get e "altKey"))) unit
+          (= view "home") (when (or (= k "ArrowUp") (or (= k "ArrowDown") (or (= k "ArrowLeft") (= k "ArrowRight")))) (do (js/call e "preventDefault") (step-focus! (cond (= k "ArrowRight") 1 (= k "ArrowLeft") -1 (= k "ArrowDown") 4 :else -4))))
+          (= sheet "over") (cond (= k "KeyR") (start! track) (= k "Escape") (go-home!) :else unit)
+          (= sheet "pause") (cond (or (= k "Escape") (= k "KeyP")) (do (js/call e "preventDefault") (resume!)) (= k "KeyR") (start! track) :else unit)
+          (or (= k "Escape") (= k "KeyP")) (do (js/call e "preventDefault") (pause!))
+          (= k "KeyR") (start! track)
+          (> b 0) (do (js/call e "preventDefault") (data! (body) "hands" "keys") (set! keys-down (bit-or keys-down b)))
+          :else unit)))
+(defn on-keyup [(e : Any)] : Unit (let [b (key-bit (js/get e "code"))] (when (!= (bit-and keys-down b) 0) (set! keys-down (- keys-down b)))))
+;; the arrow keys go round the buttons of the first screen
+(defn step-focus! [(d : I32)] : Unit
+  (let [all (tiles) at -1]
+    (do (dotimes [i 16] (when (= (js/aget all i) (js/get (doc) "activeElement")) (set! at i)))
+        (cond (< at 0) (js/call (js/aget all (if (> d 0) 0 15)) "focus")
+              (< (+ at d) 0) (js/call (el "btn-play") "focus")
+              (< (+ at d) 16) (js/call (js/aget all (+ at d)) "focus")
+              :else unit))))
+(defn on-down [(e : Any)] : Unit
+  (let [b (js/get e "currentTarget") bit (num (js/get (js/get b "dataset") "bit"))]
+    (do (js/call e "preventDefault") (data! (body) "hands" "touch") (js/call b "setPointerCapture" (js/get e "pointerId")) (js/aset! held (str (js/get e "pointerId")) bit) (js/call (js/get b "classList") "add" "down") (set! thumbs (bit-or thumbs bit)))))
+(defn on-up [(e : Any)] : Unit
+  (let [id (str (js/get e "pointerId")) bit (js/aget held id)]
+    (when (not (js/null? bit)) (do (js/aset! held id null) (js/call (js/get (js/get e "currentTarget") "classList") "remove" "down") (when (!= (bit-and thumbs bit) 0) (set! thumbs (- thumbs bit)))))))
+;; whatever touched the page last says which hands these are
+(defn on-any [(e : Any)] : Unit (when (= (js/get e "pointerType") "touch") (data! (body) "hands" "touch")))
+(defn pressed? [(gp : Any) (i : I32)] : Bool (let [b (js/aget (js/get gp "buttons") i)] (if (js/null? b) false (js/get b "pressed"))))
+(defn pads! [] : Unit
+  (let [all (js/call (js/global "navigator") "getGamepads") bits 0 menu 0]
+    (do (dotimes [i (js/get all "length")]
+          (let [gp (js/aget all i)]
+            (when (not (js/null? gp))
+              (let [ax (js/aget (js/get gp "axes") 0)]
+                (do (when (or (< ax -0.45) (pressed? gp 14)) (set! bits (bit-or bits 1))) (when (or (> ax 0.45) (or (pressed? gp 15) (pressed? gp 7))) (set! bits (bit-or bits 2)))
+                    (when (or (pressed? gp 0) (pressed? gp 12)) (set! bits (bit-or bits 4))) (when (or (pressed? gp 1) (pressed? gp 13)) (set! bits (bit-or bits 8))) (when (pressed? gp 9) (set! menu 1)))))))
+        (when (> bits 0) (data! (body) "hands" "keys"))
+        (when (and (= view "home") (and (!= (bit-and bits 4) 0) (= (bit-and pad-was 4) 0))) (on-play null))
+        (when (and (= sheet "over") (and (!= (bit-and bits 4) 0) (= (bit-and pad-was 4) 0))) (js/call (js/get (doc) "activeElement") "click"))
+        (when (and (= menu 1) (= (bit-and pad-was 16) 0)) (if (= sheet "pause") (resume!) (pause!)))
+        (set! pad-bits bits) (set! pad-was (bit-or bits (* 16 menu))))))
+
+;; ---- buttons -----------------------------------------------------------------------------------------------------------------------------------------
+(defn on-play [(e : Any)] : Unit (when (not (js/null? x)) (start! (next-up))))
+(defn on-course [(e : Any)] : Unit (let [b (js/call (js/get e "target") "closest" "button")] (when (and (not (js/null? x)) (not (js/null? b))) (start! (num (js/get (js/get b "dataset") "k"))))))
+(defn on-pause [(e : Any)] : Unit (pause!))
+(defn on-resume [(e : Any)] : Unit (resume!))
+(defn on-again [(e : Any)] : Unit (start! track))
+(defn on-next [(e : Any)] : Unit (start! (mod (+ track 1) (js/call x "eg_tracks"))))
+(defn on-home [(e : Any)] : Unit (go-home!))
+(defn paint-ears! [] : Unit
+  (do (js/call (el "btn-sound") "setAttribute" "aria-pressed" (if sound "true" "false")) (js/call (el "btn-music") "setAttribute" "aria-pressed" (if music "true" "false"))))
+(defn on-sound [(e : Any)] : Unit (do (set! sound (not sound)) (keep! "sound" (if sound "1" "0")) (ensure-audio!) (paint-ears!)))
+(defn on-music-btn [(e : Any)] : Unit (do (set! music (not music)) (keep! "music" (if music "1" "0")) (ensure-audio!) (paint-ears!)))
+(defn on-hide [(e : Any)] : Unit (when (js/get (doc) "hidden") (pause!)))
+(defn on-blur [(e : Any)] : Unit (let-go!))
+(defn no! [(e : Any)] : Unit (js/call e "preventDefault"))
+
+;; ---- starting ------------------------------------------------------------------------------------------------------------------------------------------
+(defn trouble! [(e : Any)] : Unit (do (js/set! (el "trouble") "textContent" (str "EGGRUNNER could not start: " e)) (hide! "trouble" false)))
+(defn on-response [(r : Any)] : Any (if (js/get r "ok") (js/call r "arrayBuffer") (js/call (js/global "Promise") "reject" (str (js/get r "url") " HTTP " (js/get r "status")))))
+(defn on-bytes [(b : Any)] : Any (js/call (js/global "WebAssembly") "instantiate" b (js/obj)))
+(defn on-game [(result : Any)] : Unit
+  (do (set! x (js/get (js/get result "instance") "exports")) (set! mem (js/get x "memory"))
+      (js/call x "eg_init")
+      (set! image (js/new "ImageData" (js/new "Uint8ClampedArray" (js/get mem "buffer") (js/call x "eg_fb") 921600) 640 360))
+      (set! hud (js/new "Int32Array" (js/get mem "buffer") (js/call x "eg_hud") 32))
+      (courses!) (js/set! (el "btn-play") "disabled" false) (js/call (el "btn-play") "focus" (js/obj "preventScroll" true))
+      (js/call (win) "requestAnimationFrame" (callback frame))))
+(defn load! [] : Unit
+  (do (set! sound (= (recall "sound" "1") "1")) (set! music (= (recall "music" "1") "1")) (paint-ears!)
+      (js/call (js/call (js/call (js/call (js/call-fn (js/global "fetch") "game.wasm") "then" (callback on-response)) "then" (callback on-bytes)) "then" (callback on-game)) "catch" (callback trouble!))
+      ;; the music comes after, and without it the game is the same
+      (js/call (js/call (js/call (js/call-fn (js/global "fetch") "music.wasm") "then" (callback on-response)) "then" (callback on-bytes)) "then" (callback on-music) (callback nothing!))))
+(defn with-store [(s : Any)] : Unit (do (set! store s) (load!)))
+(defn without-store [(e : Any)] : Unit (do (set! store null) (load!)))
+(defn boot [] : Unit
+  (do
+    (set! shown (js/obj)) (set! held (js/obj))
+    (set! pen (js/call (el "screen") "getContext" "2d" (js/obj "alpha" false))) (js/set! pen "imageSmoothingEnabled" false)
+    (set! small (js/call (doc) "createElement" "canvas")) (js/set! small "width" 640) (js/set! small "height" 360) (set! small-pen (js/call small "getContext" "2d" (js/obj "alpha" false)))
+    (on! "btn-play" "click" (callback on-play)) (on! "courses" "click" (callback on-course)) (on! "courses" "pointerover" (callback on-point)) (on! "courses" "focusin" (callback on-point)) (on! "btn-pause" "click" (callback on-pause)) (on! "btn-resume" "click" (callback on-resume))
+    (on! "btn-again" "click" (callback on-again)) (on! "btn-restart" "click" (callback on-again)) (on! "btn-next" "click" (callback on-next)) (on! "btn-quit" "click" (callback on-home)) (on! "btn-courses" "click" (callback on-home))
+    (on! "btn-sound" "click" (callback on-sound)) (on! "btn-music" "click" (callback on-music-btn))
+    (let [all (js/call (doc) "querySelectorAll" ".act")]
+      (dotimes [i (js/get all "length")]
+        (let [b (js/aget all i)] (do (js/call b "addEventListener" "pointerdown" (callback on-down)) (js/call b "addEventListener" "pointerup" (callback on-up)) (js/call b "addEventListener" "pointercancel" (callback on-up)) (js/call b "addEventListener" "lostpointercapture" (callback on-up))))))
+    (js/call (win) "addEventListener" "pointerdown" (callback on-any) true)
+    (js/call (win) "addEventListener" "keydown" (callback on-keydown)) (js/call (win) "addEventListener" "keyup" (callback on-keyup)) (js/call (win) "addEventListener" "blur" (callback on-blur))
+    (js/call (doc) "addEventListener" "visibilitychange" (callback on-hide)) (js/call (doc) "addEventListener" "contextmenu" (callback no!))
+    (paint!)
+    (js/call (js/new "Promise" (callback find-store)) "then" (callback with-store) (callback without-store))))

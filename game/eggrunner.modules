@@ -1,0 +1,12 @@
+# global-base: 5242880    (what the wasm itself holds goes 5 MB up, over the picture and the model)
+game/engine/sp_mem.prn
+game/engine/sp_gfx.prn
+game/engine/sp_3d.prn
+game/engine/raptor_data.prn
+game/engine/model.prn
+game/run/eg_state.prn
+game/run/eg_tracks.prn
+game/run/eg_run.prn
+game/run/eg_view.prn
+game/run/eg_demo.prn
+game/run/eg_page.prn

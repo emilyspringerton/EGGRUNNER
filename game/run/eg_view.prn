@@ -1,0 +1,195 @@
+;; game/run/eg_view.prn -- what you see: a street from the side, a course over it, and a raptor.
+;; The look is ARCADE's title screen in GF (gf/arcade/ar_mode.prn): the practice square's paving, pale concrete with a yellow edge, houses behind.
+
+;; ---- the light: every course has its hour ------------------------------------------------------------------------------------------------------
+;; 0 top of the sky  1 middle  2 horizon  3 the street  4 the course
+(defn look [] : I32 (track-look (si (m-track))))
+(defn hue [(k : I32)] : I32
+  (case (look)
+    0 (case k 0 (rgb 74 126 190) 1 (rgb 158 192 220) 2 (rgb 240 224 198) 3 (rgb 196 190 180) (rgb 186 184 178))
+    1 (case k 0 (rgb 60 118 176) 1 (rgb 140 186 214) 2 (rgb 214 230 232) 3 (rgb 178 180 182) (rgb 192 182 168))
+    2 (case k 0 (rgb 118 132 148) 1 (rgb 164 172 178) 2 (rgb 204 202 194) 3 (rgb 158 156 148) (rgb 170 166 156))
+    3 (case k 0 (rgb 88 108 170) 1 (rgb 206 168 164) 2 (rgb 250 206 150) 3 (rgb 192 170 156) (rgb 198 172 150))
+    4 (case k 0 (rgb 66 74 120) 1 (rgb 150 118 146) 2 (rgb 238 160 122) 3 (rgb 148 132 138) (rgb 164 146 146))
+    5 (case k 0 (rgb 52 128 160) 1 (rgb 128 190 196) 2 (rgb 226 234 212) 3 (rgb 182 184 170) (rgb 178 186 178))
+    6 (case k 0 (rgb 40 48 86) 1 (rgb 92 82 122) 2 (rgb 190 124 122) 3 (rgb 110 104 122) (rgb 134 128 144))
+    (case k 0 (rgb 16 22 48) 1 (rgb 36 44 82) 2 (rgb 88 84 122) 3 (rgb 70 72 96) (rgb 112 114 138))))
+(defn dusk [] : I32 (case (look) 4 220 6 176 7 132 256))        ; how much of the day's light a house gets
+(defn sky! [] : Unit
+  (let [(sc : F32) (gf (g-proj-scale)) (tp : F32) (/ (gf (g-cam-sp)) (gf (g-cam-cp)))]
+    (dotimes [y 360]
+      (let [(m : F32) (/ (- 180.0 (f32 y)) sc) (den : F32) (- 1.0 (* m tp)) (e : F32) (if (> (fabs den) 0.05) (/ (+ m tp) den) 20.0) (t : F32) (clamp-f (* e 1.7) 0.0 1.0)
+            c (if (< t 0.35) (mix (hue 2) (hue 1) (i32 (* (/ t 0.35) 255.0))) (mix (hue 1) (hue 0) (i32 (* (/ (- t 0.35) 0.65) 255.0))))]
+        (loop [x 0] (when (< x 640) (store32! (px-addr x y) c) (recur (+ x 1))))))
+    ;; a sun, or a moon
+    (let [low (case (look) 3 1 4 1 6 1 7 2 0)]
+      (case low 1 (do (fill-circle-a 470 118 30 (rgb 255 226 170) 60) (fill-circle-a 470 118 22 (rgb 255 232 190) 210)) 2 (do (fill-circle-a 500 48 19 (rgb 200 206 226) 40) (fill-circle-a 500 48 13 (rgb 226 230 240) 235)) unit))))
+;; surface 14: the street. Paving, and a road along the course
+(defn mod-ground [(u : F32) (v : F32) (z : F32) (base : I32)] : I32
+  (let [(a : F32) (fabs (+ u 27.0)) (e : F32) (+ 0.2 (* z 0.0012))]
+    (cond (< a 13.0) (cond (and (< a (+ 0.25 e)) (< (fract (* v 0.05)) 0.5)) (shade base 250) :else (shade base 146))
+          (< a (+ 13.6 e)) (shade base 272)
+          (or (< (fract (* u 0.0625)) (+ 0.012 (* z 0.0002))) (< (fract (* v 0.0625)) (+ 0.012 (* z 0.0002)))) (shade base 236)
+          :else base)))
+
+;; ---- the course: its top, and the side of it you see ---------------------------------------------------------------------------------------
+(defn half-wide [] : F32 6.5)
+(defn face4! [(x0 : F32) (y0 : F32) (z0 : F32) (u0 : F32) (v0 : F32) (x1 : F32) (y1 : F32) (z1 : F32) (u1 : F32) (v1 : F32)
+              (x2 : F32) (y2 : F32) (z2 : F32) (u2 : F32) (v2 : F32) (x3 : F32) (y3 : F32) (z3 : F32) (u3 : F32) (v3 : F32)] : Unit
+  (do (pv-set! 0 x0 y0 z0 u0 v0) (pv-set! 1 x1 y1 z1 u1 v1) (pv-set! 2 x2 y2 z2 u2 v2) (pv-set! 3 x3 y3 z3 u3 v3) (draw-poly! 4)))
+(defn course! [(from : F32) (to : F32)] : Unit
+  (let [i0 (pt-at from) n (si (m-points)) (w : F32) (half-wide) c (hue 4)]
+    (loop [i i0]
+      (when (and (< (+ i 1) n) (< (pt-x i) to))
+        (let [(xa : F32) (fmax2 from (pt-x i)) (xb : F32) (fmin2 to (pt-x (+ i 1))) (ha : F32) (pt-h i) (hb : F32) (pt-h (+ i 1)) (dx : F32) (- (pt-x (+ i 1)) (pt-x i))]
+          (if (< dx 0.001)
+              ;; a step: its face, if it looks this way (the far side of a gap)
+              (when (> ha hb)
+                (set-surface! (shade c (face-light 0.0 0.0 -1.0)) 5 (* 2.0 w) 40.0)
+                (face4! w hb (- 0.0 xa) 0.0 (- 40.0 (- ha hb)) (- 0.0 w) hb (- 0.0 xa) (* 2.0 w) (- 40.0 (- ha hb)) (- 0.0 w) ha (- 0.0 xa) (* 2.0 w) 40.0 w ha (- 0.0 xa) 0.0 40.0))
+              (when (or (> ha 1.0) (> hb 1.0))
+                (let [(ya : F32) (+ ha (* (/ (- hb ha) dx) (- xa (pt-x i)))) (yb : F32) (+ ha (* (/ (- hb ha) dx) (- xb (pt-x i)))) (l : F32) (len2 dx (- hb ha))]
+                  ;; the top: lit as it lies; surface 16 has its yellow edges
+                  (set-surface! (shade c (face-light 0.0 (/ dx l) (/ (- hb ha) l))) 16 (* 2.0 w) (if (> (fabs (/ (- hb ha) dx)) 0.12) 1.0 0.0))
+                  (face4! w ya (- 0.0 xa) 0.0 xa (- 0.0 w) ya (- 0.0 xa) (* 2.0 w) xa (- 0.0 w) yb (- 0.0 xb) (* 2.0 w) xb w yb (- 0.0 xb) 0.0 xb)
+                  (set-surface! (shade c 206) 17 1.0 40.0)
+                  (face4! w 0.0 (- 0.0 xa) xa (- 40.0 ya) w 0.0 (- 0.0 xb) xb (- 40.0 yb) w yb (- 0.0 xb) xb 40.0 w ya (- 0.0 xa) xa 40.0)))))
+        (recur (+ i 1))))))
+
+;; ---- behind it: a street of houses ----------------------------------------------------------------------------------------------------------------
+(defn hash1 [(a : I32) (b : I32)] : I32 (let [h (* (bit-xor (* a 374761393) (* b 668265263)) 1274126177)] (bit-xor h (ushr h 15))))
+(defn house-color [(h : I32)] : I32 (case (mod (bit-and (ushr h 4) 1023) 6) 0 (rgb 168 92 70) 1 (rgb 186 164 132) 2 (rgb 142 142 140) 3 (rgb 118 134 146) 4 (rgb 196 146 104) (rgb 154 120 100)))
+(defn street! [] : Unit
+  (let [(cx : F32) (sf (s-cx)) first (i32 (floor (/ (- cx 130.0) 44.0)))]
+    (set-surface! (shade (hue 3) 250) 14 0.0 0.0)
+    (let [(a : F32) (- cx 220.0) (b : F32) (+ cx 420.0)]
+      (face4! 60.0 0.0 (- 0.0 a) 60.0 a 60.0 0.0 (- 0.0 b) 60.0 b -420.0 0.0 (- 0.0 b) -420.0 b -420.0 0.0 (- 0.0 a) -420.0 a))
+    (dotimes [row 3]
+      (dotimes [i (+ 8 (* row 4))]
+        (let [k (+ first (- i row)) h (hash1 (+ k (* 977 (si (m-track)))) (+ row 3)) (x : F32) (+ (* 44.0 (f32 k)) (f32 (bit-and (ushr h 10) 7))) (side : F32) (case row 0 -62.0 1 -128.0 -230.0)
+              (high : F32) (+ (case row 0 9.0 1 18.0 30.0) (f32 (bit-and (ushr h 14) (case row 0 15 1 31 63)))) (wide : F32) (+ 26.0 (f32 (bit-and (ushr h 20) 15)))]
+          (when (not (and (= row 0) (= (bit-and h 3) 0)))
+            (draw-aabb! side (* 0.5 high) (- 0.0 x) 30.0 high wide (shade (house-color h) (dusk)) 3)))
+        ;; a tree in front of some of them, and a lamp now and then
+        (when (= row 0)
+          (let [k (+ first i) h (hash1 k (+ 91 (si (m-track)))) (z : F32) (- 0.0 (+ (* 44.0 (f32 k)) 21.0))]
+            (if (= (bit-and h 1) 0)
+                (do (draw-aabb! -42.0 3.0 z 1.0 6.0 1.0 (shade (rgb 104 78 58) (dusk)) 2) (draw-aabb! -42.0 9.0 z 6.0 7.0 6.0 (shade (if (= (bit-and h 6) 0) (rgb 196 128 56) (rgb 88 132 72)) (dusk)) 2))
+                (do (draw-aabb! -42.5 7.0 z 0.5 14.0 0.5 (rgb 70 72 82) 2) (draw-aabb! -40.5 14.0 z 4.4 0.4 0.6 (rgb 70 72 82) 2) (draw-aabb! -38.8 13.7 z 1.4 0.3 0.8 (if (< (dusk) 200) (rgb 255 230 160) (rgb 220 220 214)) (if (< (dusk) 200) 15 2))))))))))
+
+;; ---- what stands on it -----------------------------------------------------------------------------------------------------------------------------------
+;; an egg, standing: rings of flat faces. (x, y) its middle, side how far towards you, tip in radians
+(defn egg! [(x : F32) (y : F32) (side : F32) (r : F32) (spin : F32) (c : I32)] : Unit
+  (dotimes [j 4]
+    (let [(f : F32) (* 0.7853982 (f32 j)) (g : F32) (+ f 0.7853982) (ra : F32) (* r (sinf f)) (rb : F32) (* r (sinf g))
+          (ya : F32) (* r (* (- 0.0 (cosf f)) (if (< j 2) 1.0 1.34))) (yb : F32) (* r (* (- 0.0 (cosf g)) (if (< j 1) 1.0 1.34)))]
+      (dotimes [i 7]
+        (let [(a : F32) (+ spin (* 0.8975979 (f32 i))) (b : F32) (+ a 0.8975979) (m : F32) (+ a 0.448799) (nx : F32) (cosf m) (nz : F32) (sinf m) (ny : F32) (case j 0 -0.8 1 -0.3 2 0.35 0.85)]
+          (when (> (+ (+ (* nx 0.93) (* nz 0.26)) (* ny 0.15)) -0.35)
+            (set-surface! (shade c (/ (* 300 (face-light (* 0.8 nx) ny (* 0.8 nz))) 256)) 2 0.0 0.0)
+            (face4! (+ side (* ra (cosf a))) (+ y ya) (- (* ra (sinf a)) x) 0.0 0.0 (+ side (* ra (cosf b))) (+ y ya) (- (* ra (sinf b)) x) 0.0 0.0
+                    (+ side (* rb (cosf b))) (+ y yb) (- (* rb (sinf b)) x) 0.0 0.0 (+ side (* rb (cosf a))) (+ y yb) (- (* rb (sinf a)) x) 0.0 0.0)))))))
+;; a coin, turning: a disc with a rim, and a paler one on each side of it
+(defn coin! [(x : F32) (y : F32) (r : F32) (turn : F32)] : Unit
+  (let [(c : F32) (cosf turn) (s : F32) (sinf turn) (lit : F32) (fabs c) n 12 (near : F32) (if (> c 0.0) 1.0 -1.0)]
+    (dotimes [k 3]
+      (let [(q : F32) (* r (case k 0 1.0 1 1.0 0.70)) (out : F32) (* near (case k 0 -0.22 1 0.22 0.27))]
+        ;; surface 15 paints whatever o-col holds, and the houses leave theirs in it
+        (set-surface! (opaque) 15 0.0 0.0) (gi! (o-col) (case k 0 (rgb 158 98 14) 1 (rgb 224 152 24) (mix (rgb 244 176 32) (rgb 255 220 96) (i32 (* 255.0 lit)))))
+        (dotimes [i n] (let [(a : F32) (* 0.5235988 (f32 i)) (w : F32) (* q (cosf a))] (pv-set! i (+ (* w s) (* out c)) (+ y (* q (sinf a))) (- (+ (* w c) (* out (- 0.0 s))) x) 0.0 0.0)))
+        (draw-poly! n)))))
+(defn egg-color [(i : I32)] : I32 (case (mod i 4) 0 (rgb 248 240 222) 1 (rgb 234 214 184) 2 (rgb 206 226 214) (rgb 246 226 206)))
+(defn shadow! [(x : F32) (r : F32) (y : F32)] : Unit
+  (let [(gy : F32) (ground-y x) (sl : F32) (ground-slope x) (k : F32) (clamp-f (- 1.0 (* 0.03 (- y gy))) 0.25 1.0) n 10]
+    (when (> gy 1.0)
+      (set-surface! (rgb 40 40 52) 15 0.0 0.0) (gi! (o-col) (rgb 40 40 52)) (gi! (g-pa) (i32 (* 90.0 k)))
+      (dotimes [i n]
+        (let [(a : F32) (* 0.6283185 (f32 i)) (dx : F32) (* (* r k) (cosf a))] (pv-set! i (* (* 0.45 (* r k)) (sinf a)) (+ (+ gy 0.07) (* sl dx)) (- 0.0 (+ x dx)) 0.0 0.0)))
+      (draw-poly! n) (gi! (g-pa) 255))))
+(defn things! [] : Unit
+  (dotimes [i (si (m-things))]
+    (let [(x : F32) (th-x i) (y : F32) (th-y i) gone (th-gone i) (z : F32) (- 0.0 x) ago (- (si (m-tick)) gone)]
+      (when (< (fabs (- x (sf (s-cx)))) 75.0)
+        (case (th-kind i)
+          1 (when (= gone 0) (egg! x (+ y (* 0.35 (sinf (* 0.07 (f32 (+ (si (m-tick)) (* 9 i))))))) 0.0 1.15 (* 0.03 (f32 (si (m-tick)))) (egg-color i)))
+          5 (when (= gone 0) (coin! x y 1.6 (+ (* 0.055 (f32 (si (m-tick)))) (* 0.10 x))))
+          2 (let [(t : F32) (if (= gone 0) 0.0 (fmin2 1.0 (* 0.08 (f32 ago)))) (yb : F32) (+ y (- (- (hurdle-high) 0.35) (* 1.0 t))) (dx : F32) (* 2.6 t)]
+              (dotimes [k 2] (let [(s : F32) (if (= k 0) 5.0 -5.0)] (draw-aabb! s (+ y (* 0.5 (hurdle-high))) z 0.5 (hurdle-high) 0.5 (rgb 236 232 222) 2)))
+              (draw-aabb! 0.0 yb (- z dx) 10.4 0.7 0.5 (rgb 214 84 58) 2) (draw-aabb! 0.0 (- yb 0.02) (- z dx) 3.4 0.72 0.54 (rgb 244 240 230) 2))
+          3 (do (dotimes [k 2] (let [(s : F32) (if (= k 0) 5.8 -5.8)] (draw-aabb! s (+ y (* 0.5 (bar-over))) z 0.8 (bar-over) 0.8 (rgb 92 96 108) 2)))
+                (draw-aabb! 0.0 (+ y (* 0.5 (+ (bar-under) (bar-over)))) z 12.4 (- (bar-over) (bar-under)) 1.0 (rgb 246 196 58) 18))
+          4 (let [(a : F32) (th-a i)] (set-surface! (rgb 98 74 54) 19 13.0 a)
+              (face4! 6.4 (+ y 0.06) z 0.0 0.0 -6.4 (+ y 0.06) z 13.0 0.0 -6.4 (+ y 0.06) (- z a) 13.0 a 6.4 (+ y 0.06) (- z a) 0.0 a))
+          unit)))))
+(defn nest! [] : Unit
+  (let [(x : F32) (+ (sf (s-end)) 13.0) (y : F32) (ground-y x) laid (if (= (si (m-mode)) (md-home)) (min-i (si (m-eggs)) (/ (si (m-t)) 7)) 0)]
+    ;; the line, a post with a flag, and a ring of sticks
+    (let [(l : F32) (- 0.0 (sf (s-end)))] (set-surface! (rgb 244 240 230) 18 1.0 1.0) (dotimes [k 6] (when (= (bit-and k 1) 0) (face4! (- 6.4 (* 2.13 (f32 k))) (+ y 0.08) l 0.0 0.0 (- 4.27 (* 2.13 (f32 k))) (+ y 0.08) l 0.0 0.0 (- 4.27 (* 2.13 (f32 k))) (+ y 0.08) (- l 1.6) 0.0 0.0 (- 6.4 (* 2.13 (f32 k))) (+ y 0.08) (- l 1.6) 0.0 0.0))))
+    (draw-aabb! -5.6 (+ y 7.0) (- 0.0 (sf (s-end))) 0.4 14.0 0.4 (rgb 236 232 222) 2)
+    (dotimes [k 3] (let [(w : F32) (* 0.4 (sinf (+ (* 0.12 (f32 (si (m-tick)))) (f32 k))))] (draw-aabb! (+ -5.6 w) (+ y 12.4) (- 0.0 (+ (sf (s-end)) (+ 1.3 (* 2.2 (f32 k))))) 0.2 2.6 2.2 (if (= (bit-and k 1) 0) (rgb 246 196 58) (rgb 51 71 46)) 15)))
+    (dotimes [ring 3] (dotimes [i 11]
+      (let [(a : F32) (* 0.5711987 (+ (f32 i) (* 0.4 (f32 ring)))) (r : F32) (+ 3.6 (* 0.45 (f32 ring)))]
+        (draw-ybox! (* r (cosf a)) (+ y (+ 0.4 (* 0.62 (f32 ring)))) (- (* r (sinf a)) x) (- 0.0 (* 57.29578 a)) 0.42 0.42 1.5 (shade (case (mod (+ i ring) 3) 0 (rgb 150 112 70) 1 (rgb 126 92 58) (rgb 172 134 88)) (max-i 170 (dusk))) 2))))
+    (dotimes [i laid] (let [(a : F32) (* 2.4 (f32 i)) (r : F32) (* 0.62 (sqrt (f32 i)))] (egg! (+ x (* r (cosf a))) (+ y (+ 1.6 (* 0.4 (f32 (/ i 7))))) (* r (sinf a)) 0.95 (f32 i) (egg-color i))))))
+
+;; ---- him ------------------------------------------------------------------------------------------------------------------------------------------------------
+(defn ra-scale [] : F32 5.6)
+(defn clip! [(c : I32) (t : F32) (fresh : Bool)] : Unit
+  (do (when (!= c (si (m-clip)))
+        (si! (m-clip-was) (si (m-clip))) (sf! (s-gait-was) (sf (s-gait))) (si! (m-clip) c) (sf! (s-mix) 0.0) (when fresh (sf! (s-gait) 0.0)))
+      (sf! (s-gait) t)))
+;; which of his animations, and where in it; each tick's worth is dt ms
+(defn pose! [(dt : F32)] : Unit
+  (let [m (si (m-mode)) (t : F32) (f32 (si (m-t))) (v : F32) (sf (s-v)) (g : F32) (sf (s-gait))]
+    (sf! (s-mix) (fmin2 1.0 (+ (sf (s-mix)) (/ dt 110.0))))
+    (cond
+      (= m (md-ready)) (clip! (rc-idle-stand) (+ g dt) false)
+      (= m (md-air)) (let [(vy : F32) (sf (s-vy))] (clip! (rc-jump) (if (> vy 0.0) (- 760.0 (* 260.0 (clamp-f (/ vy 0.9) 0.0 1.0))) (+ 760.0 (* 230.0 (clamp-f (/ vy -1.2) 0.0 1.0)))) false))
+      (= m (md-climb)) (let [(u : F32) (/ t (f32 (climb-ticks)))] (if (< u 0.72) (clip! (rc-climb) (* u 1500.0) false) (clip! (rc-hop) (+ 380.0 (* 900.0 (- u 0.72))) false)))
+      (= m (md-down)) (if (= (si (m-pit)) 1) (if (< t 20.0) (clip! (rc-jump) 900.0 false) (clip! (rc-idle-stand) (+ g dt) false))
+                          (if (< t 48.0) (clip! (rc-death) (+ 700.0 (* 30.0 t)) false) (clip! (rc-sneak1) (+ g dt) true)))
+      (= m (md-home)) (if (> v 0.10) (clip! (rc-walk) (+ g (* dt 1.6)) false) (clip! (if (< (mod (si (m-t)) 260) 150) (rc-idle-stand) (rc-hop)) (if (< (mod (si (m-t)) 260) 150) (+ g dt) (* 16.7 (f32 (mod (- (mod (si (m-t)) 260) 150) 42)))) false))
+      (> (sf (s-duck)) 0.3) (clip! (rc-sneak1) (+ g (* dt (+ 0.6 (* 3.4 v)))) true)
+      (> (si (m-winded)) 0) (clip! (rc-walk) (+ g (* dt 2.0)) false)
+      (> v 0.34) (clip! (rc-run) (+ g (* dt (+ 0.45 (* 1.15 v)))) (!= (si (m-clip)) (rc-walk)))
+      :else (clip! (rc-walk) (+ g (* dt (+ 0.4 (* 3.0 v)))) false))))
+(defn stand-him! [(x : F32) (y : F32) (ang : F32) (air : F32) (sink : F32)] : Unit
+  ;; on the ground he is tipped about his feet, in the air about his middle
+  (let [(h : F32) 2.5 (q : F32) (- 1.0 air)]
+    (md-kf! (md-slot 0) 1 (fmin2 0.60 (md-kf (md-slot 0) 1)))
+    (md-build!)
+    (md-place! 0.0 (- (+ y (* q (* h (- (cosf ang) 1.0)))) sink) (- 0.0 (- x (* q (* h (sinf ang))))) 0.0 (ra-scale) ang 0.0 0.45)))
+;; the eggs he carries, up to six, in a bunch on his back
+(defn carried! [(x : F32) (y : F32) (ang : F32)] : Unit
+  (let [down (= (si (m-mode)) (md-down)) n (min-i 6 (- (si (m-eggs)) (if (= (si (m-mode)) (md-home)) (/ (si (m-t)) 7) 0))) (c : F32) (cosf ang) (s : F32) (sinf ang) (bob : F32) (* 0.12 (sinf (* 0.35 (f32 (si (m-tick))))))]
+    (dotimes [i n]
+      (let [(along : F32) (case i 0 -0.9 1 -2.0 2 -1.45 3 0.1 4 -0.4 -1.0) (up : F32) (+ (case i 0 1.75 1 1.55 2 2.55 3 1.9 4 2.7 3.45) (- bob (+ (if (and down (< (si (m-t)) 48)) 1.5 0.0) (* 1.1 (sf (s-duck))))))]
+        (egg! (+ x (- (* along c) (* up s))) (+ (+ y 2.5) (+ (* along s) (* up c))) (case (mod i 3) 0 0.35 1 -0.1 -0.4) 0.62 (f32 i) (egg-color i))))))
+(defn him! [(alpha : F32) (dt : F32)] : Unit
+  (let [(x : F32) (lerp (sf (s-px)) (sf (s-x)) alpha) (y : F32) (lerp (sf (s-py)) (sf (s-y)) alpha) (ang : F32) (lerp (sf (s-pang)) (sf (s-ang)) alpha) m (si (m-mode)) blink (and (= m (md-down)) (and (= (si (m-pit)) 1) (>= (si (m-t)) 20)))]
+    (pose! dt)
+    (md-sample! 0 (si (m-clip)) (sf (s-gait)))
+    (when (< (sf (s-mix)) 1.0) (md-sample! 1 (si (m-clip-was)) (sf (s-gait-was))) (md-blend! (sf (s-mix))))
+    (shadow! x 4.4 y)
+    (stand-him! x y ang (sf (s-air)) (* 0.5 (sf (s-duck))))
+    (when (or (not blink) (< (bit-and (si (m-t)) 7) 4)) (md-draw!) (carried! x y ang))))
+;; your best run on this course
+(defn ghost! [] : Unit
+  (let [i (/ (si (m-clock)) 3) n (best-recs)]
+    (when (and (and (> (si (m-best)) 0) (= (si (m-demo)) 0)) (and (< i n) (and (!= (si (m-mode)) (md-home)) (> i 3))))
+      (let [a (rec-a 1 i) (x : F32) (loadf32 a) w (load32 (+ a 8)) an (bit-and w 65535)]
+        (when (and (< (fabs (- x (sf (s-cx)))) 70.0) (> (fabs (- x (sf (s-x)))) 1.0))
+          (md-sample! 0 (clamp-i (bit-and (ushr w 16) 255) 0 12) (* 20.0 (f32 (ushr w 24))))
+          (stand-him! x (loadf32 (+ a 4)) (* 0.001 (f32 (if (> an 32767) (- an 65536) an))) 1.0 0.0)
+          (gi! (g-md-tint) (rgb 236 240 250)) (gi! (g-pa) 70) (md-draw!) (gi! (g-pa) 255) (gi! (g-md-tint) 0))))))
+(defn bits-draw! [] : Unit
+  (dotimes [i 64] (when (> (load32 (bita i 6)) 0) (let [(r : F32) (* 0.016 (f32 (+ 6 (load32 (bita i 6)))))] (draw-aabb! (loadf32 (bita i 2)) (loadf32 (bita i 1)) (- 0.0 (loadf32 (bita i 0))) r r r (load32 (bita i 7)) 2)))))
+
+(defn draw! [(alpha : F32) (dt : F32)] : Unit
+  (let [demo (!= (si (m-demo)) 0) (cx : F32) (+ (lerp (sf (s-pcx)) (sf (s-cx)) alpha) (if demo -14.0 0.0)) (cy : F32) (lerp (sf (s-pcy)) (sf (s-cy)) alpha) (side : F32) (if demo 38.0 52.0) (turn : F32) (if demo 24.0 13.0)
+        (off : F32) (* side (/ (sinf (* turn 0.0174533)) (cosf (* turn 0.0174533))))]
+    (set-camera! side (+ cy (if demo 12.0 12.5)) (+ (- 0.0 cx) off) (- 90.0 turn) -9.5 (if demo 40.0 35.0))
+    (gi! (g-fog) (hue 2)) (gf! (g-fog-near) 74.0) (gf! (g-fog-far) 330.0) (gf! (g-fog-inv) (/ 1.0 256.0)) (gf! (g-pe) 0.45) (gi! (g-pa) 255) (gi! (g-cs) 0)
+    (clear-zbuf!) (sky!) (street!)
+    (course! (- cx 80.0) (+ cx 110.0))
+    (things!) (nest!) (ghost!) (him! alpha dt) (bits-draw!)))

@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>EGGRUNNER</title>
+<meta name="description" content="A side-scrolling obstacle course for one raptor. Sixteen short courses against the clock, with gold coins in awkward places.">
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="host.js"></script>
+</head>
+<!-- host.js is generated from page/host/*.prn; there is no hand-written JavaScript. Every path is relative: itch.io serves this from a folder of its own. -->
+<body data-view="home" data-sheet="" data-hands="keys" data-air="0">
+
+<canvas id="screen" width="1280" height="720" tabindex="-1" role="img" aria-label="A raptor on an obstacle course above a city street"></canvas>
+
+<section id="home">
+  <div class="wall">
+    <h1>EGG<br>RUNNER</h1>
+    <p>Get home. Land on your feet. Mind the gold.</p>
+    <div class="start">
+      <button id="btn-play" class="slab" type="button" disabled><span id="play-word">Loading</span></button>
+      <span id="got"></span>
+    </div>
+    <div id="courses">
+      <span class="tier">Easy</span><button type="button" data-k="0"><b>1</b><i>☆☆☆</i></button><button type="button" data-k="1"><b>2</b><i>☆☆☆</i></button><button type="button" data-k="2"><b>3</b><i>☆☆☆</i></button><button type="button" data-k="3"><b>4</b><i>☆☆☆</i></button>
+      <span class="tier">Tricky</span><button type="button" data-k="4"><b>5</b><i>☆☆☆</i></button><button type="button" data-k="5"><b>6</b><i>☆☆☆</i></button><button type="button" data-k="6"><b>7</b><i>☆☆☆</i></button><button type="button" data-k="7"><b>8</b><i>☆☆☆</i></button>
+      <span class="tier">Hard</span><button type="button" data-k="8"><b>9</b><i>☆☆☆</i></button><button type="button" data-k="9"><b>10</b><i>☆☆☆</i></button><button type="button" data-k="10"><b>11</b><i>☆☆☆</i></button><button type="button" data-k="11"><b>12</b><i>☆☆☆</i></button>
+      <span class="tier">Cruel</span><button type="button" data-k="12"><b>13</b><i>☆☆☆</i></button><button type="button" data-k="13"><b>14</b><i>☆☆☆</i></button><button type="button" data-k="14"><b>15</b><i>☆☆☆</i></button><button type="button" data-k="15"><b>16</b><i>☆☆☆</i></button>
+    </div>
+    <p id="about"></p>
+    <p class="keys"><kbd>→</kbd> sprint <kbd>←</kbd> brake <kbd>↑</kbd> or <kbd>Space</kbd> jump <kbd>↓</kbd> duck. In the air, <kbd>←</kbd> <kbd>→</kbd> lean.</p>
+  </div>
+</section>
+
+<section id="play" hidden>
+  <div class="top">
+    <div class="stats">
+      <b id="time">0.00</b>
+      <span class="count gold"><svg viewBox="0 0 24 24" aria-label="Coins"><circle cx="12" cy="12" r="9"/><path d="M12 8v8"/></svg><b id="coins">0/0</b></span>
+      <span class="count"><svg viewBox="0 0 24 24" aria-label="Eggs"><path d="M12 3c4 0 7 6 7 10.5a7 7 0 0 1-14 0C5 9 8 3 12 3z"/></svg><b id="eggs">0</b></span>
+    </div>
+    <div class="meter" title="Breath"><i id="breath"></i></div>
+    <span id="beat"></span>
+  </div>
+  <div class="way"><span id="course"></span><div class="line"><i id="rival"></i><i id="you"></i></div></div>
+  <button id="btn-pause" type="button" aria-label="Pause"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14M16 5v14"/></svg></button>
+  <p id="tip" role="status" hidden></p>
+  <div class="hand-l">
+    <button class="act" type="button" data-bit="1"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg><span class="g">Brake</span><span class="a">Back</span></button>
+    <button class="act" type="button" data-bit="2"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg><span class="g">Sprint</span><span class="a">Forward</span></button>
+  </div>
+  <div class="hand-r">
+    <button class="act" type="button" data-bit="8"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9l7 7 7-7"/></svg><span>Duck</span></button>
+    <button class="act big" type="button" data-bit="4"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 15l7-7 7 7"/></svg><span>Jump</span></button>
+  </div>
+</section>
+
+<section id="sheet" hidden>
+  <div class="wall" id="pause-part">
+    <h2>Paused</h2>
+    <div class="row">
+      <button id="btn-resume" class="slab" type="button">Resume</button>
+      <button id="btn-restart" class="plain" type="button">Restart</button>
+      <button id="btn-quit" class="plain" type="button">Courses</button>
+    </div>
+    <div class="row"><button id="btn-sound" class="tick" type="button" aria-pressed="true">Sound</button><button id="btn-music" class="tick" type="button" aria-pressed="true">Music</button></div>
+  </div>
+  <div class="wall" id="over-part" hidden>
+    <div class="score"><b id="over-time">0.00</b><div><span id="over-course"></span><span id="over-best"></span></div></div>
+    <p id="over-sum"></p>
+    <ul id="won">
+      <li id="won-home" data-got="1"><i>★</i><span>Home</span></li>
+      <li id="won-time"><i>★</i><span id="won-time-word"></span></li>
+      <li id="won-gold"><i>★</i><span id="won-gold-word"></span></li>
+    </ul>
+    <div class="row">
+      <button id="btn-next" class="slab" type="button">Next course</button>
+      <button id="btn-again" class="plain" type="button">Again</button>
+      <button id="btn-courses" class="plain" type="button">Courses</button>
+    </div>
+  </div>
+</section>
+<p id="trouble" hidden></p>
+</body>
+</html>

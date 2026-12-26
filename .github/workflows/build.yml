@@ -1,0 +1,44 @@
+name: Build
+
+# Builds the game from source, plays it, and keeps the web folder as the artifact `eggrunner-itch`. The zip GitHub makes of it has index.html at the top:
+# download it and upload it to itch.io as it is (itch/PAGE.md).
+on:
+  push: { branches: [ "main" ] }
+  pull_request: {}
+  workflow_dispatch: {}
+permissions: { contents: read }
+env:
+  PARENA_REF: 0a4f3c52e9af56090e6b6fd8b2361817974c069f
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: EGGRUNNER }
+      - uses: actions/checkout@v4
+        with: { repository: emilyspringerton/PARENA, ref: '${{ env.PARENA_REF }}', path: PARENA }
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - name: LLVM 18
+        run: |
+          set -euo pipefail
+          [ -x /usr/lib/llvm-18/bin/opt ] && [ -x /usr/lib/llvm-18/bin/wasm-ld ] || { sudo apt-get update -qq; sudo apt-get install -y -qq llvm-18 lld-18 >/dev/null; }
+      - name: Build
+        working-directory: EGGRUNNER
+        env: { LLVM_TOOLCHAIN_ROOT: / }
+        run: |
+          set -euo pipefail
+          make -C ../PARENA .parena-bootstrap >/dev/null
+          scripts/build.sh dist/web dist/eggrunner-itch.zip
+      - name: Play every course
+        working-directory: EGGRUNNER
+        run: node tests/game.mjs dist/web/game.wasm
+      - name: Play the page
+        working-directory: EGGRUNNER
+        run: |
+          set -euo pipefail
+          npm i --no-save --no-audit --no-fund playwright-core@1 >/dev/null
+          CHROME="$(which google-chrome)" node tests/page.mjs dist/web
+      - uses: actions/upload-artifact@v4
+        with: { name: eggrunner-itch, path: EGGRUNNER/dist/web, if-no-files-found: error }
